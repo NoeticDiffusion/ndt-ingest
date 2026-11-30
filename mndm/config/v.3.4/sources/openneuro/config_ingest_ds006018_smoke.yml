@@ -1,0 +1,13 @@
+# Three auditory-oddball recordings: sub-001, sub-017, sub-020.
+# Imports the cohort config, including MNPS 3.4 on and legacy MNPS off.
+# Writes to a separate output root so it does not touch the cohort run.
+imports:
+  - ./config_ingest_ds006018.yml
+
+paths:
+  processed_dir: "K:/processed/ds006018_mnps_v3_4_metadata_smoke"
+
+exclude-files:
+  - "task-visualoddball"
+  - "task-flanker"
+  - "task-visualsearch"

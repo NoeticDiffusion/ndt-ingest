@@ -82,6 +82,7 @@ def test_v3_4_dynamics_keeps_realizations_separate_and_one_step_anchored() -> No
 
     assert raw["coordinate_unit_note"] == "mixed_source_units"
     assert anchored["coordinate_unit_note"] == "dimensionless_reference_scores"
+    assert "v3_4_within_subject" not in realizations
     assert "one_step" not in raw["families"]
     assert "one_step" in anchored["families"]
     assert raw["families"]["diffusion"]["provenance"]["coordinate_layer"] == "v3_4_raw"
@@ -107,6 +108,26 @@ def test_v3_4_dynamics_does_not_fallback_to_anchored_without_applied_anchor() ->
     assert realizations["v3_4_anchored"]["computation_status"] == "not_testable"
     assert realizations["v3_4_anchored"]["failure_reason"] == "external_anchor_not_applied"
     assert "one_step" not in realizations["v3_4_raw"]["families"]
+
+
+def test_v3_4_dynamics_emits_a_separate_within_subject_realization() -> None:
+    payload = _payload()
+    payload["provenance"].update({
+        "anchor_application_status": "computed_within_subject",
+        "anchor_mode": "within_subject",
+        "anchor_scope": "within_one_summarize_recording_group",
+    })
+    config = _config()
+    config["v3_4_dynamics"]["coordinate_layers"]["within_subject"] = {"enabled": True}
+
+    result = attach_v3_4_dynamics(payload, config)
+
+    local = result["dynamics"]["coordinate_realizations"]["v3_4_within_subject"]
+    assert local["coordinate_unit_note"] == "within_recording_robust_scores"
+    assert local["families"]["drift"]["provenance"]["coordinate_layer"] == "v3_4_within_subject"
+    assert local["families"]["diffusion"]["provenance"]["coordinate_layer"] == "v3_4_within_subject"
+    assert "one_step" in local["families"]
+    assert local["provenance"]["anchor_mode"] == "within_subject"
 
 
 def test_v3_4_dynamics_splits_segments_at_incomplete_windows() -> None:

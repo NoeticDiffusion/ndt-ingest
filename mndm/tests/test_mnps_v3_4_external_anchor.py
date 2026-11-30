@@ -150,6 +150,22 @@ def _frame(*, surface_hash="surface-a", task="EyesOpen", values=None, n=1):
     return pd.DataFrame(data)
 
 
+def _varying_recording_frame(n=80):
+    frame = _frame(n=n)
+    phase = np.linspace(-1.0, 1.0, n, dtype=np.float64)
+    frame["eeg_delta"] = 10.0 ** (1.0 + 0.35 * phase)
+    frame["eeg_theta"] = 10.0 ** (1.3 + 0.25 * np.sin(3.0 * phase))
+    frame["eeg_alpha"] = 10.0 ** (1.1 + 0.30 * np.sin(4.0 * phase + 0.2))
+    frame["eeg_beta_alpha"] = 0.3 + 0.06 * phase
+    frame["eeg_gamma"] = 10.0 ** (0.8 + 0.4 * np.cos(2.0 * phase))
+    frame["eeg_hjorth_mobility"] = 0.1 + 0.025 * np.sin(5.0 * phase)
+    frame["eeg_alpha_theta"] = 0.8 + 0.06 * np.cos(3.0 * phase)
+    frame["eeg_permutation_entropy"] = 0.6 + 0.1 * np.sin(2.3 * phase)
+    frame["mnps_v3_4_alpha_centroid_hz"] = 10.0 + 1.5 * np.cos(3.0 * phase)
+    frame["mnps_v3_4_alpha_envelope_cv"] = 0.25 + 0.06 * np.sin(2.7 * phase)
+    return frame
+
+
 def _write_anchor(path: Path, manifest):
     path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     return path
@@ -531,4 +547,100 @@ def test_resume_fingerprint_covers_target_surface_and_reference_units(tmp_path):
     }
     assert anchor_run_fingerprint(changed_surface) != base
     assert anchor_run_fingerprint(changed_units) != base
+
+
+def test_fit_separately_per_recording_applies_and_embeds_local_manifest(tmp_path):
+    import h5py
+
+    frame = _varying_recording_frame()
+    config = _config(tmp_path, tmp_path / "external-anchor-that-must-not-be-read.json")
+    config["scaling"]["fit_separately_per_recording"] = True
+
+    payload = build_measurement_export_with_external_anchor(frame, config)
+
+    assert payload["provenance"]["anchor_application_status"] == "computed_within_subject"
+    assert payload["provenance"]["anchor_mode"] == "within_subject"
+    assert payload["provenance"]["coordinate_realization"] == "mnps_v3_4_within_subject_9d"
+    assert payload["status"] == "experimental_within_subject_anchor_applied"
+    assert payload["qualified"] is False
+    coordinates_out = np.asarray(payload["coordinates"]["values"], dtype=np.float64)
+    assert coordinates_out.shape == (len(frame), 9)
+    assert np.isfinite(coordinates_out).all()
+    manifest = json.loads(payload["provenance"]["within_subject_anchor_manifest_json"])
+    assert manifest["reference"]["participant_count"] == 1
+    assert manifest["reference"]["fit_and_apply_overlap"] is True
+    assert manifest["reference"]["recording_identity"]["subject_id"] == "sub-999"
+    assert manifest["feature_units"] == config["measurement_surface"]["feature_units"]
+    assert manifest["anchor_fit_source"]["fitting_implementation_sha256"]
+    assert payload["provenance"]["anchor_manifest_path"].startswith("embedded:")
+
+    from core.io.h5_writer import write_measurement_export_sidecar
+
+    h5_path = write_measurement_export_sidecar(
+        tmp_path / "within_subject_measurement.h5",
+        measurement_id="v3_4",
+        measurement_payload=payload,
+        recording_identity={"subject_id": "sub-999"},
+        skip_reason="measurement-only contract check",
+    )
+    with h5py.File(h5_path, "r") as handle:
+        measurement = handle["measurements/v3_4"]
+        stored_manifest = measurement["provenance/within_subject_anchor_manifest_json"][()]
+        stored_manifest = stored_manifest.decode("utf-8") if isinstance(stored_manifest, bytes) else str(stored_manifest)
+        assert json.loads(stored_manifest)["anchor_hash"] == manifest["anchor_hash"]
+        assert measurement["provenance/anchor_mode"][()].decode("utf-8") == "within_subject"
+        assert np.isfinite(measurement["coordinates/values"][:]).all()
+
+
+def test_within_subject_fit_preserves_supported_coordinates_when_one_scale_is_degenerate(tmp_path):
+    frame = _varying_recording_frame()
+    frame["mnps_v3_4_alpha_centroid_hz"] = 10.0
+    config = _config(tmp_path, None)
+    config["scaling"]["fit_separately_per_recording"] = True
+
+    payload = build_measurement_export_with_external_anchor(frame, config)
+
+    values = np.asarray(payload["coordinates"]["values"], dtype=np.float64)
+    assert payload["provenance"]["anchor_application_status"] == "computed_within_subject"
+    assert np.isfinite(values[:, :7]).all()
+    assert not np.isfinite(values[:, 7]).any()
+    assert np.isfinite(values[:, 8]).all()
+    assert not np.asarray(payload["complete_9d_mask"], dtype=bool).any()
+    manifest = json.loads(payload["provenance"]["within_subject_anchor_manifest_json"])
+    assert manifest["feature_anchors"]["mnps_v3_4_alpha_centroid_hz"]["status"] == "unsupported_degenerate_reference_scale"
+
+
+@pytest.mark.parametrize("failure", ["multiple_participants", "multiple_source_files"])
+def test_within_subject_fit_fails_closed_for_ambiguous_recording_group(tmp_path, failure):
+    frame = _varying_recording_frame()
+    if failure == "multiple_participants":
+        frame.loc[frame.index[-1], "subject"] = "sub-998"
+    else:
+        frame.loc[frame.index[-1], "file"] = "sub-999_task-EyesOpen_run-2_eeg.edf"
+    config = _config(tmp_path, None)
+    config["scaling"]["fit_separately_per_recording"] = True
+
+    payload = build_measurement_export_with_external_anchor(frame, config)
+
+    assert payload["provenance"]["anchor_application_status"] == "unsupported_within_subject_application"
+    expected = (
+        "within_subject_anchor_requires_exactly_one_participant"
+        if failure == "multiple_participants"
+        else "within_subject_anchor_requires_one_recording_group"
+    )
+    assert expected in payload["provenance"]["anchor_application_failure_reason"]
+    assert np.isfinite(payload["raw_coordinates"]["values"]).any()
+    assert not np.isfinite(payload["coordinates"]["values"]).any()
+
+
+def test_within_subject_run_fingerprint_is_explicit_and_surface_bound(tmp_path):
+    config = _config(tmp_path, None)
+    config["scaling"]["fit_separately_per_recording"] = True
+    base = anchor_run_fingerprint(config)
+    changed = _config(tmp_path, None)
+    changed["scaling"]["fit_separately_per_recording"] = True
+    changed["measurement_surface"]["dataset_overlay"]["filter_specification"] = "different filter"
+
+    assert base["anchor_mode"] == "within_subject"
+    assert base != anchor_run_fingerprint(changed)
 

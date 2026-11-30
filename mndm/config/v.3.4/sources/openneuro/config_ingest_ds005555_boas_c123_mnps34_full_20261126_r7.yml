@@ -1,0 +1,16 @@
+# Fresh stage-blind BOAS cohort rerun with unused v3.1 extraction disabled.
+# NMD retains validated per-recording CSV shards and QC, without merged tables or Parquet.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_full_20261125_r6.yml
+
+mnps_v3_1_measurements:
+  enabled: false
+
+feature_storage:
+  default_format: csv
+  read_prefer: csv
+  write_both: false
+  merge_feature_shards: false
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/full_r7_stageblind_20261126_r1"

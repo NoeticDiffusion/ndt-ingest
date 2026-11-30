@@ -1,0 +1,196 @@
+# nm000349 — MNPS 3.4 source config composed on the shared EEG 9D contract.
+#
+# NEMAR release v1.0.0, fetched 2026-11-23 from
+# https://data.nemar.org/nm000349/v1.0.0/ :
+# "Chamanzar2020: Ultra high-density EEG of interictal migraine and controls
+# during visual, auditory stimulation and rest"
+# Authors: Alireza Chamanzar, Sarah M. Haigh, Pulkit Grover, Marlene Behrmann.
+# BIDS 1.10.0, raw, CC-BY-4.0.
+# DatasetDOI: 10.82901/nemar.nm000349
+# Paper: https://doi.org/10.1093/braincomms/fcab061
+# Source release: https://doi.org/10.1184/R1/12636731 (KiltHub v1, 2020-07-21)
+#
+# The request also named ds000349. data.nemar.org has no ds000349 tree, and
+# this release's dataset_description.json does not list an OpenNeuro accession.
+# The dataset id below is the NEMAR accession, matching the download folder.
+#
+# Public README and participants.tsv, not a completed local sidecar census:
+# 39 participants, sub-M01..sub-M18 interictal migraine and sub-C01..sub-C21
+# controls. Tasks are rest (eyes open, 2-min blocks), ssvep (4 or 6 Hz, 2 s),
+# and ssaep (1 kHz tone amplitude-modulated at 4 or 6 Hz, 2 s).
+# Recording: 128-channel BioSemi ActiveTwo, 512 Hz, 24-bit, custom
+# ultra-high-density cap, Faraday cage, online CMS/DRL, no offline reference,
+# mains 60 Hz. Channel labels use 10-5 names at custom positions. No
+# electrodes.tsv was released.
+# README irregularities: sub-M13 has no SSAEP; sub-C14 SSAEP is run-1 plus
+# run-2; sub-C12 SSVEP is truncated; most rest files are 2-3 blocks.
+#
+# Two sidecars fetched before the local tree was complete, both 512 Hz,
+# PowerLineFrequency 60, SoftwareFilters n/a, continuous, EEGChannelCount 130,
+# EOG 4, ECG 1, MISC 4, one trigger, EEGReference "BioSemi CMS/DRL (online);
+# no offline reference applied":
+#   sub-M01 task-rest, duration 795.998 s
+#   sub-M18 task-ssvep, duration 757.998 s
+# sub-C01 task-ssaep returned HTTP 500 on that fetch. Do not treat these two
+# files as a cohort-wide sidecar audit.
+#
+# Local check, 2026-11-24, sub-C01 task-rest BDF header: 512 Hz, 404 s,
+# 144 channels. The header names match channels.tsv, including 130 EEG rows
+# through M2. MNE types 143 of those channels as EEG and Status as stim.
+# channels.tsv types LO1/LO2/IO1/SO1 as EOG, IO2/Erg/Plet as MISC, ECG, GSR,
+# RESP, and TEMP. The channel_typing rules below follow that sidecar so those
+# auxiliaries stay out of the EEG set. M1 and M2 stay EEG, as the sidecar
+# and README declare. Status is already stim and is dropped before resample.
+#
+# This file imports the shared v3.4 EEG contract and the shared dynamical-
+# families defaults. The ds004148 pilot subject list, task excludes, output
+# root, 50 Hz notch, and anchor inherited from the EEG file are replaced here.
+# The inherited resample candidates are 250 and 256 Hz with base 250; for a
+# 512 Hz file that rule selects 256 Hz because 512/256 is an integer ratio.
+# Notch is 60 Hz because the README and the checked sidecars declare that
+# line frequency. Average reference remains the inherited applied reference
+# and is not the recorded CMS/DRL reference.
+# Drift, diffusion, one-step, amplification, history, turning, finite-time
+# response, transition residuals, and stochastic reachability use the
+# subject-anchored 3D chart [m, d, e]. The flat nine keep their own local
+# Jacobian under /measurements/v3_4/jacobian. Destination and resilience stay
+# enabled and fail closed: this dataset has no first-hit protocol.
+# Regional MNPS and block Jacobians stay off.
+# A two-subject smoke is config_ingest_nm000349_smoke.yml. The full-cohort
+# output root below uses a within-recording v3.4 anchor: each summarize group
+# is one subject and one source file. The anchor is fit and applied to those
+# same windows. It does not pool rest, SSAEP, and SSVEP, and it is not a
+# population reference.
+imports:
+  - ../../config_ingest_common_eeg_9d.yml
+  - ../../../config_ingest_common_dynamical_families.yaml
+
+source:
+  name: "NEMAR"
+  platform: "NEMAR"
+  format: "BIDS"
+  dataset_id: nm000349
+  dataset_name: "Chamanzar2020: Ultra high-density EEG of interictal migraine and controls during visual, auditory stimulation and rest"
+  dataset_version: "1.0.0"
+  doi: "doi:10.82901/nemar.nm000349"
+  url: "https://data.nemar.org/nm000349/v1.0.0/"
+  acknowledgement: "Chamanzar et al. (2021), Brain Communications, https://doi.org/10.1093/braincomms/fcab061; data release https://doi.org/10.1184/R1/12636731"
+
+datasets:
+  - nm000349
+
+paths:
+  received_dir: "K:/ExternalReceivedDatasets/nemar"
+  processed_dir: "K:/processed/nm000349_mnps_v3_4"
+  dataset_received_dirs:
+    nm000349: "K:/ExternalReceivedDatasets/nemar/nm000349"
+
+# Acquisition is the NEMAR manifest download in nemar_ingest/config/nm000349.yaml.
+# This file does not call the OpenNeuro downloader.
+pilot_selection: null
+exclude-files: []
+
+run:
+  parallel_backend: threading
+
+preprocess:
+  notch_hz: 60
+  heuristic_bad_channel_exclusion:
+    enabled: false
+  channel_typing:
+    enabled: true
+    datasets:
+      nm000349:
+        rules:
+          - {regex: "(?i)^(LO1|LO2|IO1|SO1)$", type: "eog"}
+          - {regex: "(?i)^IO2$", type: "misc"}
+          - {regex: "(?i)^ECG$", type: "ecg"}
+          - {regex: "(?i)^GSR[12]$", type: "gsr"}
+          - {regex: "(?i)^Erg[12]$", type: "misc"}
+          - {regex: "(?i)^Resp$", type: "resp"}
+          - {regex: "(?i)^Plet$", type: "misc"}
+          - {regex: "(?i)^Temp$", type: "misc"}
+
+features:
+  eeg:
+    complexity:
+      hjorth_mobility: true
+
+robustness:
+  ensembles:
+    enabled: false
+
+regional_mnps:
+  enabled: false
+  stratified:
+    enabled: false
+  block_jacobians:
+    enabled: false
+
+mnps_9d:
+  block_jacobians:
+    enabled: false
+
+dynamical_families:
+  enabled: true
+  coordinate_layer: subject_anchored
+  one_step:
+    enabled: true
+    declared_lags: [1, 2]
+
+scaling:
+  __replace: true
+  export_raw_features: true
+  pipeline:
+    - feature_transform
+    - feature_reference_robust_z
+    - linear_coordinate_assembly
+    - coordinate_reference_robust_z
+  robust_z:
+    center: median
+    scale: 1.4826 * MAD
+    degenerate_scale_policy: invalid_no_epsilon_substitution
+  anchor_scope: within_one_summarize_recording_group; fit and apply overlap
+  anchor_id: null
+  anchor_manifest: null
+  anchor_manifests_by_condition: null
+  require_anchor_manifest_for_scaled_output: false
+  fit_test_data: false
+  fit_separately_per_recording: true
+  fit_separately_per_condition: false
+  reference_sampling: equal_participant_weight
+  pool_scalp_and_intracranial_anchors: false
+  pool_incompatible_measurement_surfaces: false
+  saturation_policy: none
+  nonpositive_log_input_policy: invalid_no_floor
+  missing_anchor_policy: retain_raw_mark_anchored_invalid
+  external_anchor:
+    preset: null
+    path: null
+    compatibility: strict
+    transfer_reason: null
+    reference_feature_units: null
+
+measurement_surface:
+  dataset_overlay:
+    __replace: true
+    dataset_id: nm000349
+    dataset_version: "doi:10.82901/nemar.nm000349"
+    sampling_rate_hz: "512 in the NEMAR README and in the two fetched sidecars (sub-M01 rest, sub-M18 ssvep). Not a full sidecar census."
+    resampling_method: "inherited common EEG integer-ratio rule. Candidates are 250 and 256 Hz with base 250, so a 512 Hz file selects 256 Hz (ratio 2). 512/250 is not an integer ratio."
+    realized_sampling_rate_hz: 256
+    filter_specification: "source SoftwareFilters are n/a in the two fetched sidecars. This overlay sets notch_hz to 60, matching PowerLineFrequency 60 and the README. The inherited 1-45 Hz EEG bandpass stays. No CSD and no ICA. The alpha-envelope estimator adds its own 8-12 Hz order-4 zero-phase Butterworth filter."
+    reference: average
+    source_eeg_reference: "BioSemi CMS/DRL (online); no offline reference applied"
+    source_eeg_ground: "BioSemi DRL"
+    channel_selection: "sub-C01 rest BDF header matches channels.tsv: 130 EEG including mastoid M1/M2, then LO1/LO2/IO1/SO1 EOG, IO2 MISC, ECG, GSR1/2, Erg1/2 MISC, Resp, Plet MISC, Temp, Status trigger. Dataset channel_typing rules follow that sidecar. No electrodes.tsv. v3.4 channel-drop heuristic disabled. Not a Core19 surface. Not a full sidecar census."
+    bad_channel_policy: "variance/correlation channel-drop heuristic explicitly disabled; no channel interpolation or silent drop"
+    channel_label_set_compatibility: "casefold_for_anchor_matching; exact_labels_preserved"
+    continuous_segment_boundaries: "source-file boundary plus any nonfinite all-channel sample runs; never bridge source files or concatenated epoched input. Both fetched sidecars are RecordingType continuous."
+    edge_support_policy: "alpha envelope/Hilbert values require a full window and a 10 s symmetric source-segment edge guard; support reason is emitted per window"
+    estimator_parameter_manifest: "estimators section plus runtime SHA256 of the executed preprocessing, feature, candidate, and coordinate assembly code"
+    line_frequency_hz: 60
+
+summarize:
+  allow_group_collisions: false
+  qc_policy: keep_all

@@ -269,6 +269,8 @@ scaling:
   anchor_manifest: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261111_mnps_v3_4_ds004148_pilot_native_channels/anchors/mnps_v3_4_ds004148_first3_native_channels_20261111.json"
   require_anchor_manifest_for_scaled_output: true
   fit_test_data: false
+  # Opt in to an experimental v3.4 robust reference fit within each summarize
+  # subject/session/task/run/acquisition group. Coordinates are local to that recording.
   fit_separately_per_recording: false
   fit_separately_per_condition: false
   reference_sampling: equal_participant_weight

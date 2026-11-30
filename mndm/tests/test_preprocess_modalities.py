@@ -827,3 +827,107 @@ def test_valid_edf_runs_through_causal_grid_filter_provenance_and_mapping(tmp_pa
     assert mapped["source_sample_mapping_status"] == "nominal_bounds_mapped"
     assert mapped["actual_sample_contributors_status"] == "finite_causal_conservative_bound"
     assert mapped["actual_source_sample_end_exclusive"] == 2560
+
+
+def test_brainvision_causal_grid_verifies_payload_and_rejects_bad_support(tmp_path):
+    import mndm.preprocess as preprocess
+
+    source = tmp_path / "sub-001_task-rest_eeg.vhdr"
+    payload = tmp_path / "sub-001_task-rest_eeg.eeg"
+    source.write_text(
+        "Brain Vision Data Exchange Header File Version 1.0\n"
+        "[Common Infos]\nDataFile=sub-001_task-rest_eeg.eeg\n"
+        "DataFormat=BINARY\nDataOrientation=MULTIPLEXED\n"
+        "NumberOfChannels=2\nSamplingInterval=2000\n"
+        "[Binary Infos]\nBinaryFormat=IEEE_FLOAT_32\n",
+        encoding="utf-8",
+    )
+    payload.write_bytes(np.zeros((20, 2), dtype="<f4").tobytes())
+    raw = SimpleNamespace(
+        info={"sfreq": 500.0},
+        n_times=20,
+        ch_names=["F3", "F4"],
+        first_samp=0,
+        first_time=0.0,
+        annotations=SimpleNamespace(description=["New Segment/"]),
+    )
+    verified = preprocess._verify_uniform_brainvision_sample_grid(raw, source)
+    assert verified["status"] == "verified_uniform_brainvision_grid"
+    assert verified["sample_count"] == 20
+    assert verified["duration_seconds"] == pytest.approx(0.04)
+    assert verified["boundary_annotation_check"]["status"] == "verified_absent"
+
+    raw.n_times = 19
+    with pytest.raises(ValueError, match="inconsistent source/loaded sample grid"):
+        preprocess._verify_uniform_brainvision_sample_grid(raw, source)
+    raw.n_times = 20
+    raw.annotations = SimpleNamespace(description=["BAD boundary"])
+    with pytest.raises(ValueError, match="unmodeled boundary annotations"):
+        preprocess._verify_uniform_brainvision_sample_grid(raw, source)
+
+
+def test_brainvision_runs_through_causal_grid_filter_provenance_and_mapping(tmp_path):
+    mne = pytest.importorskip("mne")
+    from mndm.preprocess import preprocess_file
+    from mndm.signal_support_provenance import map_preprocessed_window_to_source_samples
+
+    sfreq = 128.0
+    sample_count = 6144
+    time = np.arange(sample_count, dtype=float) / sfreq
+    values = np.column_stack([
+        25.0 * np.sin(2 * np.pi * 10.0 * time),
+        18.0 * np.sin(2 * np.pi * 12.0 * time + 0.2),
+    ]).astype("<f4")
+    source = tmp_path / "dsTEST" / "sub-001" / "eeg" / "sub-001_task-rest_eeg.vhdr"
+    source.parent.mkdir(parents=True)
+    payload = source.with_suffix(".eeg")
+    marker = source.with_suffix(".vmrk")
+    payload.write_bytes(values.tobytes())
+    source.write_text(
+        "Brain Vision Data Exchange Header File Version 1.0\n"
+        "[Common Infos]\n"
+        f"DataFile={payload.name}\nMarkerFile={marker.name}\n"
+        "DataFormat=BINARY\nDataOrientation=MULTIPLEXED\n"
+        "NumberOfChannels=2\nSamplingInterval=7812.5\n"
+        "[Binary Infos]\nBinaryFormat=IEEE_FLOAT_32\n"
+        "[Channel Infos]\nCh1=F3,,1,µV\nCh2=F4,,1,µV\n",
+        encoding="utf-8",
+    )
+    marker.write_text(
+        "Brain Vision Data Exchange Marker File, Version 1.0\n"
+        "[Common Infos]\n"
+        f"DataFile={payload.name}\n"
+        "[Marker Infos]\nMk1=New Segment,,1,1,0,20200101000000000000\n",
+        encoding="utf-8",
+    )
+
+    loaded = mne.io.read_raw_brainvision(source, preload=False, verbose=False)
+    assert loaded.n_times == sample_count
+    result = preprocess_file(source, {
+        "datasets": ["dsTEST"],
+        "preprocess": {
+            "temporal_support_mode": "causal_finite",
+            "sfreq": sfreq,
+            "sfreq_candidates": [sfreq],
+            "resample": {"method": "identity_sample_grid"},
+            "notch_hz": None,
+            "eeg_bandpass": [2.0, 30.0],
+            "eeg_bandpass_phase": "minimum",
+            "reref": None,
+        },
+        "robustness": {"bad_channels": {"enabled": False}},
+    })
+    provenance = result.meta["signal_support_provenance"]
+    assert provenance["status"] == "completed"
+    assert provenance["brainvision_sample_grid"]["sample_count"] == sample_count
+    assert provenance["source_sample_grid_supported"] is True
+    assert provenance["effective_time_support"]["mode"] == "causal_finite_brainvision_identity_grid"
+    assert provenance["effective_time_support"]["eeg_bandpass"]["phase"] == "minimum"
+    mapped = map_preprocessed_window_to_source_samples(
+        1280,
+        2560,
+        preprocessed_sfreq_hz=sfreq,
+        provenance=provenance,
+    )
+    assert mapped["actual_sample_contributors_status"] == "finite_causal_conservative_bound"
+    assert mapped["actual_source_sample_end_exclusive"] == 2560

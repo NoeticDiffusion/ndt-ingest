@@ -33,7 +33,7 @@ The article uses the term *coordinate* for one ordered component of a fixed meas
 
 The primary EEG reference dataset, OpenNeuro ds005385 version 1.0.3 @openneuro_ds005385_v103, contributed session-1 pre-task eyes-closed and eyes-open recordings from 608 participants. It yielded 1,216 recordings and 55,183 overlapping 8-second windows. A separate OpenNeuro dataset, ds004148 version 1.0.1 @openneuro_ds004148_v101, contributed resting eyes-closed and eyes-open recordings across three sessions for 60 selected participants. Each repeatability recording used the same frozen reference fitted from ds005385.
 
-The other modalities were not combined with those EEG measurements. A single MEG FacePerception run from ds003645 was used to check a modality-specific export, keeping magnetometers and gradiometers separate. An LFP feature and support pilot used one DANDI 000458 rodent recording with awake, isoflurane, and recovery strata. DANDI 000232 / EF0147 was assessed from metadata only, without reading signal values or calculating features.
+The other modalities were not combined with those EEG measurements. A single MEG FacePerception run from ds003645 was used to check a modality-specific export, keeping magnetometers and gradiometers separate. An LFP feature and support pilot used one DANDI 000458 rodent recording with awake, isoflurane, and recovery strata. DANDI 000232 / EF0147 was assessed from metadata only, without reading signal values or calculating features. The repository also has a distinct legacy fMRI path. A historical ds007216 v1.0.0 pilot is discussed as a method-limited Jacobian example, not as a current fMRI result @openneuro_ds007216_v100.
 
 = S4.4 What the nine EEG coordinates summarize
 
@@ -64,13 +64,13 @@ These descriptions are measurement definitions, not clinical interpretations. Th
 
 *Repeatability was variable.* In ds004148, descriptive ICC(A,1) estimates for the 54 EC/EO coordinate-level session comparisons ranged from 0.041 to 0.954. The 27 EO−EC contrast comparisons ranged from 0.249 to 0.864. The range depends on coordinate, condition, and which sessions are compared. An ICC is a property of this measurement procedure in the selected data and does not show that a value is clinically stable or meaningful for an individual.
 
-*The modality pilots remained separate and limited.* The one-run MEG check confirmed that declared variants could be exported with sensor families separate. The LFP contact features were computed, but the real-data local-dynamics support requirements were not met and no paired held-out predictions were produced. Neither pilot demonstrates a shared EEG–MEG–LFP scale or a clinical use.
+*The modality pilots remained separate and limited.* The one-run MEG check confirmed that declared variants could be exported with sensor families separate. The LFP contact features were computed, but the real-data local-dynamics support requirements were not met and no paired held-out predictions were produced. Neither pilot demonstrates a shared EEG–MEG–LFP scale or a clinical use. The retained fMRI path is not evaluated in the current results and does not establish a clinical fMRI measurement.
 
 = S4.6 What the article does not establish
 
 The article does not estimate an inferential eyes-open versus eyes-closed group effect. Its separate ds005385 condition anchors define different coordinate frames, so values from those two fits should not be pooled as though they had a common origin and scale. The repeatability study uses a shared frozen anchor but reports session consistency, not a clinical condition effect.
 
-The analyses also do not establish artifact-free signals, a validated latent neural dimension, a biological mechanism, cross-dataset measurement equivalence, equivalence between MEG sensor families, a clinical diagnosis, an individual prognosis, a treatment response, or predictive performance. No null-hypothesis result should be inferred from a technical support failure or from an analysis that was not run.
+The analyses also do not establish artifact-free signals, a validated latent neural dimension, a biological mechanism, cross-dataset measurement equivalence, equivalence between MEG sensor families, a clinical diagnosis, an individual prognosis, a treatment response, or predictive performance. No fMRI cohort result or cross-modal fMRI equivalence is established here. No null-hypothesis result should be inferred from a technical support failure or from an analysis that was not run.
 
 = S4.7 How to read common terms
 
@@ -82,7 +82,7 @@ The analyses also do not establish artifact-free signals, a validated latent neu
 
 = S4.8 What clinicians should not conclude
 
-Do not use these measurements to diagnose, screen, stratify, or monitor an individual. Do not infer disease, arousal, cognition, or treatment effect from a coordinate name. Do not interpret the separate EEG condition references as a common clinical scale, or compare EEG, MEG, and LFP values as equivalent. Do not treat the LFP support failure as evidence that awake, anesthetized, or recovery activity lacks dynamics.
+Do not use these measurements to diagnose, screen, stratify, or monitor an individual. Do not infer disease, arousal, cognition, or treatment effect from a coordinate name. Do not interpret the separate EEG condition references as a common clinical scale, or compare EEG, MEG, LFP, and fMRI values as equivalent. Do not treat the LFP support failure as evidence that awake, anesthetized, or recovery activity lacks dynamics.
 
 = S4.9 Evidence needed before a clinical use
 
@@ -90,7 +90,7 @@ Clinical interpretation would require a prespecified use and decision, a defined
 
 = S4.10 Summary for clinical readers
 
-This article documents an experimental way to produce and audit neural-signal summaries. It reports strong data-provenance and support detail, alongside uneven repeatability across the nine EEG coordinates and session comparisons. Its MEG and LFP examples are separate technical pilots, with important support and comparability limits. The work may help research teams specify what a neural measurement contains, but the present evidence does not support clinical interpretation, individual prediction, diagnosis, or treatment decisions.
+This article documents an experimental way to produce and audit neural-signal summaries. It reports strong data-provenance and support detail, alongside uneven repeatability across the nine EEG coordinates and session comparisons. Its MEG and LFP examples are separate technical pilots, with important support and comparability limits; fMRI remains a distinct legacy path and is not evaluated as a current result. The work may help research teams specify what a neural measurement contains, but the present evidence does not support clinical interpretation, individual prediction, diagnosis, or treatment decisions.
 
 #bibliography("NeuralManifoldReferences.bib", style: "apa")
 

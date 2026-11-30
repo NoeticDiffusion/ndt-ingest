@@ -17,7 +17,7 @@
 
 = S2.1 Scope and data inventory
 
-This supplement gives expanded numerical summaries for the current measurement-system article. The EEG results are descriptive measurement and support audits; no eyes-open versus eyes-closed hypothesis test, task contrast, or multiplicity-adjusted contrast is reported. Repeated windows are not treated as independent participants. The separate MEG and LFP examples are engineering pilots and are not pooled with EEG.
+This supplement gives expanded numerical summaries for the current measurement-system article. The EEG results are descriptive measurement and support audits; no eyes-open versus eyes-closed hypothesis test, task contrast, or multiplicity-adjusted contrast is reported. Repeated windows are not treated as independent participants. The separate MEG and LFP examples are engineering pilots and are not pooled with EEG. The existing fMRI path is listed for repository context only; this article contains no current fMRI cohort summary.
 
 #figure(
   clean-table(
@@ -30,6 +30,7 @@ This supplement gives expanded numerical summaries for the current measurement-s
     [OpenNeuro ds003645], [MEG export smoke], [One participant, one FacePerception run; MAG and GRAD kept separate.],
     [DANDI 000458], [LFP feature and support pilot], [One Probe F/MOs session; contact features and a support-limited dynamics audit.],
     [DANDI 000232 / EF0147], [LFP metadata readiness audit], [Metadata only; no signal values read and no features extracted.],
+    [OpenNeuro ds007216 v1.0.0 @openneuro_ds007216_v100], [Historical fMRI pilot context], [No fMRI recording contributes to current numerical results; see S1.8.3 and S3.6.],
   ),
   kind: table,
   caption: [Datasets used in the current article. Only the first two contribute to the EEG cohort summaries and repeatability estimates.],

@@ -1,0 +1,13 @@
+# Bounded nm000349 smoke for the v3.4 EEG config plus dynamical families.
+# Two recordings each of rest, ssaep, and ssvep: sub-C01 (control) and
+# sub-M03 (migraine, included in the published analysis).
+# Pass those IDs with --subject sub-C01,sub-M03.
+# This file does not replace the full dataset config.
+imports:
+  - ./config_ingest_nm000349.yml
+
+paths:
+  processed_dir: "K:/processed/nm000349_mnps_v3_4_smoke_20261124"
+
+run:
+  parallel_backend: threading

@@ -180,6 +180,7 @@ def resolve_feature_io_policy(
     if read_prefer not in {"csv", "parquet"}:
         read_prefer = "parquet"
     write_both = bool(cfg.get("write_both", False))
+    merge_feature_shards = bool(cfg.get("merge_feature_shards", True))
 
     auto_cfg = cfg.get("auto_large_dataset", {}) if isinstance(cfg, Mapping) else {}
     min_files = int(auto_cfg.get("min_files", 3000) or 3000)
@@ -203,6 +204,10 @@ def resolve_feature_io_policy(
 
     write_csv = write_both or primary_format == "csv"
     write_parquet = write_both or primary_format == "parquet"
+    if not merge_feature_shards and (not write_csv or write_parquet):
+        raise ValueError(
+            "feature_storage.merge_feature_shards=false requires CSV output and forbids Parquet output"
+        )
 
     return {
         "primary_format": primary_format,
@@ -210,6 +215,7 @@ def resolve_feature_io_policy(
         "write_csv": bool(write_csv),
         "write_parquet": bool(write_parquet),
         "write_both": bool(write_both),
+        "merge_feature_shards": bool(merge_feature_shards),
         "is_large_dataset": bool(is_large),
         "planned_files": int(planned_files or 0),
         "estimated_existing_features_mb": float(total_mb),

@@ -1,0 +1,12 @@
+# Stage-blind v3.4 pilot using one source recording per NMD process.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_pilot_20261124_r6.yml
+
+pilot_selection:
+  subject_ids: [sub-100, sub-105]
+  purpose: measurement_and_provenance_only
+  outcomes_and_stage_contrasts: forbidden
+  rationale: "Fresh label-blind pilot with process memory reset between the two registered PSG recordings."
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/pilot_r7"

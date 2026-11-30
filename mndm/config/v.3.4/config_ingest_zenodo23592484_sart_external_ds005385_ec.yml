@@ -1,0 +1,20 @@
+imports:
+  - ./config_ingest_zenodo23592484_sart_base.yml
+
+scaling:
+  anchor_id: ds005385_ses1_pretask_EyesClosed_20261111_v1
+  anchor_scope: "Frozen ds005385 session-1 pre-task EyesClosed experimental cohort anchor; exploratory SART transfer."
+  require_anchor_manifest_for_scaled_output: true
+  external_anchor:
+    preset: ds005385_ec_v1
+    compatibility: exploratory_transfer
+    transfer_reason: "Exploratory transfer from the frozen ds005385 session-1 EyesClosed EEG anchor to Zenodo 23592484 SART EEG. Dataset, sampling and measurement-surface identities differ; this does not harmonize the surfaces or qualify a clinical contrast."
+
+v3_4_dynamics:
+  coordinate_layers:
+    raw:
+      enabled: true
+    anchored:
+      enabled: true
+    within_subject:
+      enabled: false

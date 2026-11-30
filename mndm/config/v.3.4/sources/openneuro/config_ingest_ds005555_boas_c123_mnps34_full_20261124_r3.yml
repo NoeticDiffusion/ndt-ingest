@@ -1,0 +1,11 @@
+# Primary 100-recording rerun config. Selection is bound by the frozen article
+# allow-list passed as 100 BIDS IDs; downstream rows are joined by raw EDF hash.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_20261124_r2.yml
+
+epoching:
+  length_s: 8.0
+  step_s: 4.0
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/full_r3"

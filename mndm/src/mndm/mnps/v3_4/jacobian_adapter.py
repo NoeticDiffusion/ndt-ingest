@@ -304,6 +304,20 @@ def _select_state(
     complete = np.asarray(payload.get("complete_9d_mask"), dtype=bool).reshape(-1)
     provenance = payload.get("provenance") if isinstance(payload.get("provenance"), Mapping) else {}
     anchor_status = str(provenance.get("anchor_application_status") or "")
+    anchor_mode = str(provenance.get("anchor_mode") or "")
+    within_subject_ok = (
+        anchor_mode == "within_subject"
+        and anchor_status == "computed_within_subject"
+        and anchored.ndim == 2
+        and anchored.shape[1] == len(names)
+        and complete.size == anchored.shape[0]
+        and bool(np.any(complete))
+    )
+    if within_subject_ok:
+        valid = complete & np.isfinite(anchored).all(axis=1)
+        state = np.array(anchored, dtype=np.float64, copy=True)
+        state[~valid] = np.nan
+        return state, valid, "v3_4_within_subject", "within_recording_robust_scores"
     anchored_ok = (
         anchor_status in _ANCHOR_APPLIED
         and anchored.ndim == 2

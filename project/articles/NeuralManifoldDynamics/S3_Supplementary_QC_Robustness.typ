@@ -29,12 +29,15 @@ This article keeps computability, comparability, and qualification separate. A f
     [ds003645 MEG export smoke], [121 windows; MAG and GRAD reported separately; no anchor applied.], [Successful serialization and matching to cached features do not validate a common metric or cross-sensor comparability.],
     [DANDI 000458 LFP pilot], [Contact features computed; no supported local dynamics estimates or paired held-out predictions.], [The dynamics outcome is a support failure under the frozen rule, not a negative biological result.],
     [DANDI 000232 / EF0147], [Metadata-only review; no signal values or features.], [Deferred for this finite-lag protocol; other measurement uses were not assessed.],
+    [Common fMRI profile], [Separate contract introduced in v3.0.2; no current fMRI cohort analysis.], [Own HDF5 contract; 3D Jacobian limited, 9D Jacobian off by default.],
   ),
   kind: table,
   caption: [Quality state and scope across the distinct measurement branches.],
 )
 
 = S3.2 EEG support and cohort-level checks
+
+Test-retest reliability depends on the statistic and recording protocol, not only on a feature name. A separate EEG study examined reliability and state dependence for connectivity, complexity, and network measures; those measures are not MNPS 3.4 coordinates, so its findings provide context rather than a numerical comparator @Dominicus2025Reliability. ICC interpretation also depends on the selected form and its assumptions. This analysis therefore reports ICC(A,1) together with its support and comparison unit instead of assigning a universal reliability label @KooLi2016ICC.
 
 In OpenNeuro ds005385 version 1.0.3 @openneuro_ds005385_v103, all nine coordinates had at least one valid window per participant and condition. The eight coordinates other than alpha-envelope CV were valid in all exported windows. The alpha-envelope CV was valid in 24,361/27,651 EC windows and 24,215/27,532 EO windows; 3,290 and 3,317 windows, respectively, were within its declared symmetric 10 s source-segment edge guard. Every participant had at least one complete-nine window, while only 88.1% of EC and 88.0% of EO windows were complete-nine. These counts are support outcomes, not pass rates for artifact QC.
 
@@ -101,14 +104,39 @@ The candidate neighborhood required at least 28 distinct non-neighbor source bat
 
 The separate DANDI 000232 / EF0147 review inspected metadata only. Its 244 ElectricalSeries are trial-aligned excerpts; boundary-safe context, reference realization, calibration provenance, and physical contact mapping were unresolved. The largest task-rule stratum had at most 19 eligible lag-1 transition rows and at most 7 eligible non-neighbor source batches per query, below the existing thresholds, and no blocked fold met the 20-held-out-batch rule. The dataset was deferred for this finite-lag protocol; no conclusion is made about other LFP measurements or trial-level uses.
 
-= S3.6 Robustness checks not performed
+= S3.6 fMRI path and historical Jacobian limitation
+
+The repository's common fMRI workflow is separate from the experimental MNPS 3.4 EEG definition. It uses an fMRI-specific HDF5 contract and records BOLD timing, atlas-space, filtering, and nuisance-regression provenance. The common profile requires determined support and prohibits cross-gap neighbors for its 3D Jacobian, but the capability is still classified as limited. The 9D Jacobian is disabled by default, and no hemodynamic-response deconvolution is performed. The profile's support gate has not been validated on a reference fMRI cohort in the documented P5 work.
+
+The historical ds007216 version 1.0.0 pilot @openneuro_ds007216_v100 used a lightweight first-pass spatial normalization rather than full fMRIPrep. At historical code revision ba91e65, an audit found a 96 s gap in window coverage (start times 64 s and 204 s), 49/150 directed k-nearest-neighbor links across that gap, and mixed support from both sides at 12/13 Jacobian centers. The arrays were finite, but their support was not gap-safe; that historical result is METHOD-LIMITED. This finding applies to that prior output and code path, not automatically to the current common profile, whose configuration now requests cross-gap protection. No current fMRI dataset run or real-data verification of that protection is included in this article.
+
+= S3.7 Robustness checks not performed
 
 No EEG artifact-balance-by-condition analysis, EOG/blink audit, EMG-proxy comparison, physiology-coupling test, task contrast, within-subject permutation, leave-one-subject-out effect analysis, or bootstrap effect interval is reported in this article. The earlier generic template's task, regional, physiological, and confound tables did not correspond to this study and are not evidence for its findings. Frozen ds005385 cohort values also predate serialization of the exact PSD runtime backend; the audited files do not allow those historic values to be assigned retrospectively to the multitaper path or Welch fallback.
 
-= S3.7 Summary
+== Companion method evidence and its transfer boundary
+
+The following method studies are relevant to how future NMD robustness should be tested, but they are separate experiments and are not validation of the measurements reported above. In particular, a truth-known simulator can qualify a specified estimator under its declared conditions without qualifying an empirical chart or the literal NMD ingest path.
+
+#figure(
+  clean-table(
+    columns: (1.35fr, 2.1fr, 2.1fr),
+    header: ([*Companion study*], [*Methodological contribution*], [*What it does not establish for NMD*]),
+    inset: 4pt,
+    [NDT-CHART @langell2026_ndt_chart], [Separates linear-chart transformation behavior, metric and neighborhood choice, estimator accuracy, and projection loss. The tested local velocity estimates did not beat the zero-velocity baseline.], [General nonlinear-chart invariance, neural recovery, or accuracy of the NMD local-dynamics outputs.],
+    [NDT-TRANS @langell2026_ndt_trans], [Separates local summaries, terminal occupancy, first-hit events, and finite-grid event forecasting; reports bounded synthetic forecast comparisons.], [A general Jacobian-to-destination inference chain, out-of-sample neural prediction, or qualification of NMD measurements.],
+    [Truth-known local dynamics @langell2026_truth_known_local_dynamics], [Maps recovery of specified diffusion and Jacobian-derived summaries across support, timestep, bandwidth, and observation-noise conditions in simulator systems.], [Empirical MNPS recovery or validation of the literal NMD ingest implementation; its estimators and synthetic state are not the NMD EEG pipeline.],
+  ),
+  kind: table,
+  caption: [Adjacent simulation and method-audit results inform validation questions while remaining separate from the current NMD cohort evidence.],
+)
+
+The research-program documents in `ndt-simulator/project/research_programs_202609/` were also consulted as planning and status material. Where those files mark a question as proposed, deferred, or unrun, it is not treated here as executed evidence or as a change to the NMD measurement contract. Other simulator papers, including measured-state history prediction, address downstream prediction questions rather than direct NMD measurement robustness and are therefore not used to support the NMD claims in this article.
+
+= S3.8 Summary
 
 #netn-box(title: [QC and robustness summary])[
-  The supported evidence is that the declared EEG coordinates and their support can be audited in the selected exports, that a participant-level dependency summary changes little under two specified window-support policies, and that repeatability estimates vary by coordinate, condition, and session pair. The MEG example is a one-run separate-sensor export smoke. The LFP feature computation is demonstrated in one session, while its finite-lag real-data analysis did not meet the frozen support thresholds. None of these checks establishes artifact absence, cross-modal equivalence, biological stability, clinical qualification, or predictive usefulness.
+  The supported evidence is that the declared EEG coordinates and their support can be audited in the selected exports, that a participant-level dependency summary changes little under two specified window-support policies, and that repeatability estimates vary by coordinate, condition, and session pair. The MEG example is a one-run separate-sensor export smoke. The LFP feature computation is demonstrated in one session, while its finite-lag real-data analysis did not meet the frozen support thresholds. The repository also retains a separate fMRI path, but its historical Jacobian evidence is method-limited and no current fMRI data were analyzed here. Companion simulation and method audits clarify chart, estimator, forecast, support/noise, and operator-fidelity boundaries, but do not validate the NMD implementation or transfer synthetic qualification to these neural measurements. None of these checks establishes artifact absence, cross-modal equivalence, biological stability, clinical qualification, or predictive usefulness.
 ]
 
 #bibliography("NeuralManifoldReferences.bib", style: "apa")

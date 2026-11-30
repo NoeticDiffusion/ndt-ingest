@@ -86,7 +86,7 @@ REASON_REFLECTION = "operator_polar_reflection_not_rotation"
 REASON_POLAR_LOG = "operator_polar_rotation_log_not_real"
 HORIZON_STEPS = 2
 _SUBJECT_ANCHORED_LAYERS = frozenset({"coords_3d_subject_anchored", "subject_anchored"})
-_V3_4_ANCHORED_LAYER = "v3_4_anchored"
+_V3_4_SCALED_LAYERS = frozenset({"v3_4_anchored", "v3_4_within_subject"})
 _LOGM_IMAG_TOL = 1e-8
 _RANK_REL_TOL = 1e-8
 _MIN_HOLDOUT = 8
@@ -190,7 +190,7 @@ def _layer_refusal(
     names = list(coordinate_names or ["m", "d", "e"])
     x = np.asarray(state)
     layer = str(coordinate_layer or "").strip()
-    is_v3_4_layer = layer == _V3_4_ANCHORED_LAYER
+    is_v3_4_layer = layer in _V3_4_SCALED_LAYERS
     valid_dimension = 9 if is_v3_4_layer else 3
     valid_layer = is_v3_4_layer or layer in _SUBJECT_ANCHORED_LAYERS
     if not valid_layer:

@@ -182,24 +182,47 @@ def compute_eeg_candidates(
     # recording-segment support. The declared guard is conservative and is
     # carried as an explicit support policy; it is not a biological validity
     # threshold.
-    envelope_by_sample = np.full(data.shape, np.nan, dtype=np.float64)
     finite_sample = np.isfinite(data).all(axis=0)
     continuous_runs = [] if preprocessed_segmented_epochs else _true_runs(finite_sample)
     padlen = 3 * (2 * len(sos) + 1)
+    # The estimator consumes only per-window moments of each channel's
+    # segment-wide Hilbert envelope. Keep those moments instead of allocating
+    # a full recording-sized filtered signal, complex analytic signal, and
+    # envelope for every channel at once.
+    envelope_window_mean = np.full((len(windows), len(labels)), np.nan, dtype=np.float64)
+    envelope_window_std = np.full((len(windows), len(labels)), np.nan, dtype=np.float64)
     for run_start, run_end in continuous_runs:
         segment = data[:, run_start:run_end]
         if segment.shape[1] <= padlen:
             continue
+        run_windows = [
+            (window_index, int(start), int(stop))
+            for window_index, (_, start, stop) in enumerate(windows)
+            if run_start <= int(start) and int(stop) <= run_end
+        ]
+        if not run_windows:
+            continue
+        run_mean = np.full((len(run_windows), len(labels)), np.nan, dtype=np.float64)
+        run_std = np.full((len(run_windows), len(labels)), np.nan, dtype=np.float64)
         try:
-            filtered = signal.sosfiltfilt(sos, segment, axis=1)
-            envelope_by_sample[:, run_start:run_end] = np.abs(signal.hilbert(filtered, axis=1))
+            for channel_index in range(len(labels)):
+                filtered = signal.sosfiltfilt(sos, segment[channel_index, :])
+                envelope = np.abs(signal.hilbert(filtered))
+                for local_index, (_, start, stop) in enumerate(run_windows):
+                    window_envelope = envelope[start - run_start : stop - run_start]
+                    run_mean[local_index, channel_index] = float(np.mean(window_envelope))
+                    run_std[local_index, channel_index] = float(np.std(window_envelope, ddof=0))
+                del envelope, filtered
+            for local_index, (window_index, _, _) in enumerate(run_windows):
+                envelope_window_mean[window_index, :] = run_mean[local_index, :]
+                envelope_window_std[window_index, :] = run_std[local_index, :]
         except ValueError:
             continue
 
     output: list[dict[str, Any]] = []
     implementation_hashes = runtime_implementation_hashes()
     source_component_hashes = _source_component_hashes(source_file)
-    for _, start, stop in windows:
+    for window_index, (_, start, stop) in enumerate(windows):
         start, stop = int(start), int(stop)
         width = stop - start
         record = _unsupported("insufficient_full_channel_support", len(labels))
@@ -285,9 +308,8 @@ def compute_eeg_candidates(
             if start - run_start < guard or run_end - stop < guard:
                 record["alpha_envelope_status"] = "within_declared_segment_edge_guard"
             else:
-                env = envelope_by_sample[:, start:stop]
-                mean = np.mean(env, axis=1)
-                std = np.std(env, axis=1, ddof=0)
+                mean = envelope_window_mean[window_index]
+                std = envelope_window_std[window_index]
                 valid = np.isfinite(mean) & np.isfinite(std) & (mean > 0)
                 per_channel_cv = np.full(len(labels), np.nan, dtype=np.float64)
                 per_channel_cv[valid] = std[valid] / mean[valid]

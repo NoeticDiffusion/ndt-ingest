@@ -1,0 +1,36 @@
+# Stage-blind v3.4 pilot with preprocessing event reads explicitly disabled.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_pilot_20261124_r6.yml
+
+pilot_selection:
+  subject_ids: [sub-100, sub-105]
+  purpose: measurement_and_provenance_only
+  outcomes_and_stage_contrasts: forbidden
+  rationale: "Fresh label-blind rerun after disabling the independent preprocessing read of ds005555 stage_hum events."
+
+epoching:
+  length_s: 8.0
+  step_s: 4.0
+  datasets:
+    ds005555:
+      length_s: 8.0
+      step_s: 4.0
+      sampling:
+        enabled: false
+        method: null
+        read_bids_events: false
+
+sleep_annotations:
+  enabled: false
+  datasets:
+    ds005555:
+      enabled: false
+
+preprocess:
+  quality_interval_policy:
+    datasets:
+      ds005555:
+        read_stage_events: false
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/pilot_r8"

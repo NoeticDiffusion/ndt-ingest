@@ -1,0 +1,16 @@
+# Full nm000349 v1.0.0 release.
+# Chamanzar et al. ultra high-density EEG (NEMAR doi:10.82901/nemar.nm000349).
+# Files are written under received_dir/<dataset-id>.
+dataset:
+  id: nm000349
+  version: v1.0.0
+paths:
+  received_dir: K:/ExternalReceivedDatasets/nemar
+download:
+  backend: manifest
+  retries: 3
+  verify_checksum: true
+  verify_size: true
+  continue_on_error: true
+# Empty selection keeps every manifest path.
+selection: {}

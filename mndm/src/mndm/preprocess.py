@@ -1096,7 +1096,12 @@ def _resolve_eeg_csd_config(config: Mapping[str, Any], dataset_id: Optional[str]
 def _resolve_quality_interval_policy(
     config: Mapping[str, Any], dataset_id: Optional[str]
 ) -> Dict[str, Any]:
-    """Resolve opt-in handling for selected source quality intervals."""
+    """Resolve selected quality intervals and their optional source-event reads.
+
+    ``read_stage_events`` defaults to the legacy behavior. A stage-blind
+    measurement run can set it false to avoid reading ds005555 ``stage_hum``
+    events while retaining independently derived/raw annotation quality QC.
+    """
     preprocess_cfg = config.get("preprocess", {}) if isinstance(config, Mapping) else {}
     policy_cfg = preprocess_cfg.get("quality_interval_policy", {}) if isinstance(preprocess_cfg, Mapping) else {}
     if not isinstance(policy_cfg, Mapping):
@@ -2636,6 +2641,94 @@ def _verify_uniform_edf_sample_grid(raw: Any, source_path: Optional[Path] = None
     }
 
 
+def _verify_uniform_brainvision_sample_grid(raw: Any, source_path: Path) -> dict[str, Any]:
+    """Verify one continuous BrainVision binary payload against its header grid."""
+    header_path = Path(source_path)
+    if header_path.suffix.casefold() != ".vhdr" or not header_path.is_file():
+        raise ValueError("causal_finite BrainVision mode requires the original .vhdr file")
+    try:
+        text = header_path.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as exc:
+        raise ValueError("causal_finite BrainVision mode could not read its header") from exc
+    fields: dict[str, str] = {}
+    duplicates: set[str] = set()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith((";", "[")) or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        normalized = key.strip().casefold()
+        if normalized in fields:
+            duplicates.add(normalized)
+        fields[normalized] = value.strip().strip('"')
+    required = {"datafile", "dataformat", "numberofchannels", "samplinginterval", "binaryformat"}
+    missing = sorted(required - set(fields))
+    if missing or duplicates & required:
+        raise ValueError(
+            "causal_finite BrainVision mode requires unique complete header fields; "
+            f"missing={missing}, duplicate={sorted(duplicates & required)}"
+        )
+    if fields["dataformat"].strip().casefold() != "binary":
+        raise ValueError("causal_finite BrainVision mode currently requires a binary EEG payload")
+    bytes_per_value = {"int_16": 2, "int_32": 4, "ieee_float_32": 4, "ieee_float_64": 8}.get(
+        fields["binaryformat"].strip().casefold()
+    )
+    if bytes_per_value is None:
+        raise ValueError("causal_finite BrainVision mode encountered an unsupported BinaryFormat")
+    try:
+        channel_count = int(fields["numberofchannels"])
+        sampling_interval_us = float(fields["samplinginterval"])
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("causal_finite BrainVision mode encountered invalid channel/clock metadata") from exc
+    if channel_count <= 0 or not np.isfinite(sampling_interval_us) or sampling_interval_us <= 0:
+        raise ValueError("causal_finite BrainVision mode requires a positive channel count and sample interval")
+    payload = (header_path.parent / fields["datafile"]).resolve()
+    if not payload.is_file() or payload.parent != header_path.parent.resolve():
+        raise ValueError("causal_finite BrainVision mode requires one local binary payload beside the header")
+    payload_size = int(payload.stat().st_size)
+    bytes_per_sample_frame = channel_count * bytes_per_value
+    if payload_size <= 0 or payload_size % bytes_per_sample_frame:
+        raise ValueError("causal_finite BrainVision mode found a truncated or nonintegral sample-frame payload")
+    sample_count = payload_size // bytes_per_sample_frame
+    sample_rate = 1_000_000.0 / sampling_interval_us
+    raw_sample_rate = float(raw.info["sfreq"])
+    raw_sample_count = int(raw.n_times)
+    if (
+        len(raw.ch_names) != channel_count
+        or raw_sample_count != sample_count
+        or not np.isfinite(raw_sample_rate)
+        or not np.isclose(raw_sample_rate, sample_rate, rtol=0.0, atol=max(1e-9, sample_rate * 1e-12))
+        or int(getattr(raw, "first_samp", 0)) != 0
+        or abs(float(getattr(raw, "first_time", 0.0) or 0.0)) > 1e-12
+    ):
+        raise ValueError("causal_finite BrainVision mode refuses an inconsistent source/loaded sample grid")
+    annotations = getattr(raw, "annotations", None)
+    descriptions = getattr(annotations, "description", None) if annotations is not None else None
+    if descriptions is None:
+        raise ValueError("causal_finite BrainVision mode requires inspectable MNE annotation metadata")
+    rejected = [
+        str(value)
+        for value in descriptions
+        if str(value).strip().upper().startswith(("BAD_ACQ_SKIP", "BAD BOUNDARY", "EDGE"))
+    ]
+    if rejected:
+        raise ValueError("causal_finite BrainVision mode refuses unmodeled boundary annotations")
+    return {
+        "status": "verified_uniform_brainvision_grid",
+        "continuity_status": "verified_continuous_single_binary_payload",
+        "data_file": payload.name,
+        "payload_bytes": payload_size,
+        "binary_format": fields["binaryformat"],
+        "channel_count": channel_count,
+        "sample_rate_hz": sample_rate,
+        "sample_count": sample_count,
+        "duration_seconds": float(sample_count / sample_rate),
+        "sampling_interval_microseconds": sampling_interval_us,
+        "boundary_annotation_check": {"status": "verified_absent", "rejected_prefixes": ["BAD_ACQ_SKIP", "BAD BOUNDARY", "EDGE"]},
+        "verification": "header channel/rate and binary payload sample count match the loaded uniform MNE source grid",
+    }
+
+
 def preprocess_wfdb(file_path: Path, config: Mapping[str, Any]) -> PreprocessedSignals:
     """Preprocess PhysioNet/WFDB recordings from .hea/.mat pairs."""
     if mne is None:
@@ -3684,18 +3777,28 @@ def preprocess_file(
     if temporal_support_mode not in {"default", "causal_finite"}:
         raise ValueError(f"unsupported MNE temporal_support_mode: {temporal_support_mode}")
     causal_finite_mode = temporal_support_mode == "causal_finite"
-    causal_edf_sample_grid: Optional[dict[str, Any]] = None
+    causal_sample_grid: Optional[dict[str, Any]] = None
+    causal_source_kind: Optional[str] = None
     if causal_finite_mode:
-        if not suffixes.endswith(".edf"):
-            raise ValueError("causal_finite MNE mode currently requires one continuous EDF source file")
-        causal_edf_sample_grid = _verify_uniform_edf_sample_grid(raw, Path(file_path_for_mne))
+        # Verify the original BIDS header. MNE may load a temporary patched
+        # header when MarkerFile is absent; that temporary file can live
+        # outside the source directory and must not redefine source support.
+        source_path = Path(file_path)
+        if suffixes.endswith(".edf"):
+            causal_source_kind = "edf"
+            causal_sample_grid = _verify_uniform_edf_sample_grid(raw, source_path)
+        elif suffixes.endswith(".vhdr"):
+            causal_source_kind = "brainvision"
+            causal_sample_grid = _verify_uniform_brainvision_sample_grid(raw, source_path)
+        else:
+            raise ValueError("causal_finite MNE mode currently requires one continuous EDF or BrainVision source file")
         original_rate = float(raw.info["sfreq"])
         if (
             int(getattr(raw, "first_samp", 0)) != 0
             or abs(float(getattr(raw, "first_time", 0.0) or 0.0)) > 1e-12
             or abs(float(target_sfreq) - original_rate) > max(1e-9, original_rate * 1e-12)
         ):
-            raise ValueError("causal_finite EDF mode requires an unshifted source grid and no resampling")
+            raise ValueError("causal_finite MNE mode requires an unshifted source grid and no resampling")
         resample_cfg_for_mode = preprocess_cfg.get("resample", {})
         resample_method = (
             str(resample_cfg_for_mode.get("method", "")).strip().lower()
@@ -3703,27 +3806,27 @@ def preprocess_file(
             else ""
         )
         if resample_method != "identity_sample_grid":
-            raise ValueError("causal_finite EDF mode requires resample.method=identity_sample_grid")
+            raise ValueError("causal_finite MNE mode requires resample.method=identity_sample_grid")
         if notch_hz is not None:
-            raise ValueError("causal_finite EDF mode currently requires notch_hz=null")
+            raise ValueError("causal_finite MNE mode currently requires notch_hz=null")
         if str(preprocess_cfg.get("eeg_bandpass_phase", "")).strip().lower() != "minimum":
-            raise ValueError("causal_finite EDF mode requires eeg_bandpass_phase=minimum")
+            raise ValueError("causal_finite MNE mode requires eeg_bandpass_phase=minimum")
         if not (isinstance(eeg_bandpass, (list, tuple)) and len(eeg_bandpass) == 2):
-            raise ValueError("causal_finite EDF mode requires a two-edge EEG bandpass")
+            raise ValueError("causal_finite MNE mode requires a two-edge EEG bandpass")
         if _resolve_crop_config(config, dataset_id_hint) or bool(
             _resolve_event_crop_config(config, dataset_id_hint).get("enabled", False)
         ):
-            raise ValueError("causal_finite EDF mode currently refuses configured or event-based crops")
+            raise ValueError("causal_finite MNE mode currently refuses configured or event-based crops")
         robustness_cfg = config.get("robustness", {}) if isinstance(config, Mapping) else {}
         bad_channel_cfg = robustness_cfg.get("bad_channels", {}) if isinstance(robustness_cfg, Mapping) else {}
         if isinstance(bad_channel_cfg, Mapping) and bool(bad_channel_cfg.get("enabled", False)):
-            raise ValueError("causal_finite EDF mode refuses whole-recording bad-channel selection")
+            raise ValueError("causal_finite MNE mode refuses whole-recording bad-channel selection")
         heuristic_exclusion_cfg = preprocess_cfg.get("heuristic_bad_channel_exclusion", {}) if isinstance(preprocess_cfg, Mapping) else {}
         if isinstance(heuristic_exclusion_cfg, Mapping) and bool(heuristic_exclusion_cfg.get("enabled", False)):
-            raise ValueError("causal_finite EDF mode refuses whole-recording heuristic EEG channel exclusion")
+            raise ValueError("causal_finite MNE mode refuses whole-recording heuristic EEG channel exclusion")
     signal_support_provenance["temporal_support_mode"] = temporal_support_mode
-    if causal_edf_sample_grid is not None:
-        signal_support_provenance["edf_sample_grid"] = causal_edf_sample_grid
+    if causal_sample_grid is not None and causal_source_kind is not None:
+        signal_support_provenance[f"{causal_source_kind}_sample_grid"] = causal_sample_grid
     bdf_adapter_meta: Dict[str, Any] = {"applied": False}
     if suffixes.endswith(".bdf"):
         try:
@@ -3769,6 +3872,7 @@ def preprocess_file(
     quality_interval_policy_record: Dict[str, Any] = {
         "enabled": bool(quality_interval_policy.get("enabled", False)),
         "status": "configured" if quality_interval_policy.get("enabled", False) else "disabled",
+        "read_stage_events": bool(quality_interval_policy.get("read_stage_events", True)),
         "source_kinds": quality_interval_policy.get("source_kinds", []),
         "annotation_description": quality_interval_policy.get("annotation_description", "BAD_acq_skip"),
         "mask_bad_annotations": bool(quality_interval_policy.get("mask_bad_annotations", True)),
@@ -3812,8 +3916,15 @@ def preprocess_file(
             signal_support_provenance["source_quality_intervals_error"] = str(exc)
 
     event_status = "not_applicable"
-    events_path = _find_events_file(file_path, {"suffix_candidates": ["_events.tsv"]}) if dataset_id == "ds005555" else None
-    if dataset_id == "ds005555" and events_path is None:
+    read_stage_events = bool(quality_interval_policy.get("read_stage_events", True))
+    events_path = (
+        _find_events_file(file_path, {"suffix_candidates": ["_events.tsv"]})
+        if dataset_id == "ds005555" and read_stage_events
+        else None
+    )
+    if dataset_id == "ds005555" and not read_stage_events:
+        event_status = "disabled_by_quality_policy"
+    elif dataset_id == "ds005555" and events_path is None:
         event_status = "unavailable"
     if events_path is not None:
         try:
@@ -4218,7 +4329,7 @@ def preprocess_file(
     art_cfg = artifact_cfg or {}
     art_method = str(art_cfg.get("method", "none")).lower()
     if causal_finite_mode and art_method not in {"", "none", "null"}:
-        raise ValueError("causal_finite EDF mode refuses recording-fitted temporal artifact correction")
+        raise ValueError("causal_finite MNE mode refuses recording-fitted temporal artifact correction")
 
     def _apply_eog_regression(r: mne.io.BaseRaw) -> bool:
         """Internal helper: apply eog regression. Returns True iff it actually applied."""
@@ -4497,7 +4608,7 @@ def preprocess_file(
         or len(eeg_bandpass) != 2
         or skip_time_filters
     ):
-        raise ValueError("causal_finite EDF mode requires eligible EEG channels and an applied bandpass")
+        raise ValueError("causal_finite MNE mode requires eligible EEG channels and an applied bandpass")
     if len(eeg_chans) > 0 and eeg_bandpass is not None and len(eeg_bandpass) == 2 and not skip_time_filters:
         operation = start_operation(signal_support_provenance, "eeg_bandpass", input_sfreq=float(raw.info["sfreq"]), parameters={"bandpass_hz": eeg_bandpass, "picked_channels": [raw.ch_names[int(i)] for i in eeg_chans]}, actual_kwargs={"l_freq": eeg_bandpass[0], "h_freq": eeg_bandpass[1], "picks_count": int(len(eeg_chans)), "verbose": False, **({"skip_by_annotation": list(filter_skip_by_annotation)} if filter_skip_by_annotation is not None else {})})
         operation["actual_kwargs"]["call_signature"] = callable_signature(raw.filter)
@@ -4505,7 +4616,7 @@ def preprocess_file(
             if causal_finite_mode:
                 eeg_data = raw.get_data(picks=eeg_chans)
                 if eeg_data.size == 0 or not np.isfinite(eeg_data).all():
-                    raise ValueError("causal_finite EDF mode requires finite EEG input samples")
+                    raise ValueError("causal_finite MNE mode requires finite EEG input samples")
                 operation["actual_kwargs"].update({
                     "method": "fir",
                     "phase": "minimum",
@@ -4564,7 +4675,7 @@ def preprocess_file(
     t_meg_bandpass0 = time.perf_counter()
     meg_chans = mne.pick_types(raw.info, meg=True, ref_meg=False)
     if causal_finite_mode and len(meg_chans) > 0:
-        raise ValueError("causal_finite EDF mode currently supports EEG-only temporal preprocessing")
+        raise ValueError("causal_finite MNE mode currently supports EEG-only temporal preprocessing")
     if len(meg_chans) > 0 and meg_bandpass is not None and len(meg_bandpass) == 2 and not skip_time_filters:
         operation = start_operation(signal_support_provenance, "meg_bandpass", input_sfreq=float(raw.info["sfreq"]), parameters={"bandpass_hz": meg_bandpass, "picked_channels": [raw.ch_names[int(i)] for i in meg_chans]}, actual_kwargs={"l_freq": meg_bandpass[0], "h_freq": meg_bandpass[1], "picks_count": int(len(meg_chans)), "verbose": False, **({"skip_by_annotation": list(filter_skip_by_annotation)} if filter_skip_by_annotation is not None else {})})
         operation["actual_kwargs"]["call_signature"] = callable_signature(raw.filter)
@@ -4650,7 +4761,7 @@ def preprocess_file(
         bad_info["status"] = "applied"
         bad_eeg_channels = bad_info.get("bad_channels", []) or []
         if causal_finite_mode and bad_eeg_channels:
-            raise ValueError("causal_finite EDF mode refuses whole-recording bad-channel exclusion")
+            raise ValueError("causal_finite MNE mode refuses whole-recording bad-channel exclusion")
         if bad_eeg_channels:
             try:
                 raw.drop_channels(bad_eeg_channels)
@@ -4737,9 +4848,33 @@ def preprocess_file(
             logger.info("Skipping average reref for %s because EEG CSD is already reference-free", file_path.name)
         else:
             try:
-                eeg_data = raw.get_data(picks=eeg_chans)
-                eeg_ref = eeg_data - np.mean(eeg_data, axis=0, keepdims=True)
-                raw._data[eeg_chans, :] = eeg_ref  # type: ignore[attr-defined]
+                # Apply the same per-sample channel mean in bounded time
+                # chunks. A whole-recording get_data + subtraction kept two
+                # additional copies of long PSG recordings live at once,
+                # which could exceed the per-recording ingest memory budget.
+                # The chunking changes storage use only; each sample is
+                # referenced against the same ordered channel set.
+                reref_chunk_duration_sec = 60.0
+                reref_chunk_samples = max(
+                    1,
+                    int(round(float(raw.info["sfreq"]) * reref_chunk_duration_sec)),
+                )
+                for sample_start in range(0, int(raw.n_times), reref_chunk_samples):
+                    sample_stop = min(int(raw.n_times), sample_start + reref_chunk_samples)
+                    eeg_chunk = raw.get_data(
+                        picks=eeg_chans,
+                        start=sample_start,
+                        stop=sample_stop,
+                    )
+                    eeg_chunk -= np.mean(eeg_chunk, axis=0, keepdims=True)
+                    raw._data[eeg_chans, sample_start:sample_stop] = eeg_chunk  # type: ignore[attr-defined]
+                reref_operation["actual_kwargs"].update(
+                    {
+                        "implementation": "time_chunked_average_reference",
+                        "chunk_duration_sec": reref_chunk_duration_sec,
+                        "chunk_samples": reref_chunk_samples,
+                    }
+                )
                 finish_operation(reref_operation, status="applied", output_sfreq=float(raw.info["sfreq"]))
             except Exception as exc:
                 finish_operation(reref_operation, status="failed", output_sfreq=float(raw.info["sfreq"]), error=exc)
@@ -4923,9 +5058,9 @@ def preprocess_file(
             or abs(float(before.get("sfreq_hz", float("nan"))) - float(after["sfreq_hz"])) > 1e-9
             or abs(float(before.get("first_time_sec", float("nan"))) - float(after["first_time_sec"])) > 1e-12
         ):
-            raise ValueError("causal_finite EDF mode detected an unsupported crop or changed source sample grid")
+            raise ValueError("causal_finite MNE mode detected an unsupported crop or changed source sample grid")
         if causal_eeg_filter_spec is None:
-            raise ValueError("causal_finite EDF mode completed without a recorded EEG FIR")
+            raise ValueError("causal_finite MNE mode completed without a recorded EEG FIR")
         applied_temporal = [
             operation.get("name")
             for operation in signal_support_provenance.get("operations", [])
@@ -4935,15 +5070,17 @@ def preprocess_file(
         ]
         if applied_temporal != ["eeg_bandpass"]:
             raise ValueError(
-                "causal_finite EDF mode observed unsupported applied temporal operations: "
+                "causal_finite MNE mode observed unsupported applied temporal operations: "
                 + ", ".join(str(name) for name in applied_temporal)
             )
         identity_support = _identity_sample_grid_support_spec(raw)
         signal_support_provenance["source_sample_grid_supported"] = True
-        signal_support_provenance["source_sample_grid_reason"] = "verified_uniform_edf_sample_grid_no_resampling"
+        signal_support_provenance["source_sample_grid_reason"] = (
+            f"verified_uniform_{causal_source_kind}_sample_grid_no_resampling"
+        )
         signal_support_provenance["effective_time_support"] = {
             "status": "finite_causal",
-            "mode": "causal_finite_edf_identity_grid",
+            "mode": f"causal_finite_{causal_source_kind}_identity_grid",
             "resampler": identity_support,
             "eeg_bandpass": causal_eeg_filter_spec,
             "excluded_operations": ["notch_filter", "crop", "nonfinite_input", "recording-fitted_temporal_artifact_correction"],
@@ -4951,7 +5088,9 @@ def preprocess_file(
         }
         signal_support_provenance["temporal_support"] = {
             "status": "finite_causal",
-            "reason": "verified uniform EDF sample grid plus recorded minimum-phase EEG FIR tap extent",
+            "reason": (
+                f"verified uniform {causal_source_kind} sample grid plus recorded minimum-phase EEG FIR tap extent"
+            ),
             "epoch_bounds": "per-epoch source contributor interval emitted by map_preprocessed_window_to_source_samples",
         }
     source_quality_record["application_policy"] = dict(quality_interval_policy_record)

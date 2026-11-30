@@ -1,0 +1,15 @@
+# Download-only config for ds007987 (resting EEG, eyes-open / eyes-closed).
+# Biosemi ActiveTwo, 43 subjects, ~38 GB. Shared as BIDS converted from BDF.
+#
+# Targets the K: received tree. No include/exclude patterns: pull the full
+# dataset. Feature extraction is out of scope for this file.
+datasets:
+  - ds007987
+paths:
+  received_dir: "K:/ExternalReceivedDatasets/openneuro/received"
+  processed_dir: "K:/ExternalReceivedDatasets/openneuro/processed"
+download:
+  retries: 3
+  datasets:
+    ds007987:
+      # Intentionally empty: pull everything.

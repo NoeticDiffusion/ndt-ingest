@@ -1,0 +1,12 @@
+# Two-recording support/provenance pilot for BOAS-C123-MNPS34-001.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_20261124.yml
+
+pilot_selection:
+  subject_ids: [sub-100, sub-105]
+  purpose: measurement_and_provenance_only
+  outcomes_and_stage_contrasts: forbidden
+  rationale: "Bounded replay of the previous support-binding pilot identities on a fresh MNPS 3.4 surface."
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/pilot"

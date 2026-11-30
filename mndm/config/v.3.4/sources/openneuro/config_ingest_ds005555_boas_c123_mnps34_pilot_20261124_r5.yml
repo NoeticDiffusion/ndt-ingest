@@ -1,0 +1,14 @@
+# Corrected 8 s / 4 s bounded technical pilot. This overrides the imported
+# dataset-specific 30 s / 30 s legacy window declaration as well as the global grid.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_full_20261124_r4.yml
+
+pilot_selection:
+  subject_ids: [sub-100, sub-105]
+  purpose: measurement_and_provenance_only
+  outcomes_and_stage_contrasts: forbidden
+  rationale: "Bounded v3.4 support/replay check using the same two registered primary recordings as the historical pilot."
+  runtime_override: "Patch mne.io.base._arange_div with numpy.arange division; leave other Numba JIT enabled."
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/pilot_r5"

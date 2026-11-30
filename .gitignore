@@ -256,6 +256,7 @@ project/articles/*
 !project/articles/NeuralManifoldDynamics/
 project/articles/NeuralManifoldDynamics/*
 !project/articles/NeuralManifoldDynamics/*_Revision_Draft.typ
+!project/articles/NeuralManifoldDynamics/S1_Supplementary_methods.typ
 !project/articles/NeuralManifoldDynamics/Zenodo_version_changelog_draft.md
 !project/articles/NeuralManifoldDynamics/S2_Supplementary_data.typ
 !project/articles/NeuralManifoldDynamics/S3_Supplementary_QC_Robustness.typ
@@ -275,6 +276,7 @@ project/articles/NeuralManifoldDynamics/old/figures/*
 !project/articles/NeuralManifoldDynamics/figures/
 project/articles/NeuralManifoldDynamics/figures/*
 !project/articles/NeuralManifoldDynamics/figures/*_draft.svg
+!project/articles/NeuralManifoldDynamics/figures/ndt_nmd_relationship.svg
 !project/articles/NeuralManifoldDynamics/output/
 project/articles/NeuralManifoldDynamics/output/*
 !project/articles/NeuralManifoldDynamics/output/pdf/

@@ -116,3 +116,37 @@ source cohort artifact QC was not established; applying them does not upgrade
 them to qualified population norms. The fitted center is a **reference
 median vector** followed by the declared robust scaling. The implementation
 tests and compatibility checks are not cross-dataset validation.
+
+## Fit separately within each recording
+
+For analyses of within-recording trajectories, set the existing scaling flag:
+
+```yaml
+scaling:
+  fit_separately_per_recording: true
+```
+
+This selects a v3.4 within-subject realization and takes precedence over any
+configured external anchor for that run. Summarize fits feature and coordinate
+medians and `1.4826 * MAD` scales from each subject/session/task/run/acquisition
+group, then applies those same parameters to the group's windows. A fit requires
+one participant, one measurement surface and at most one source file per H5;
+ambiguous or merged recording groups retain raw values and report the failure.
+Degenerate features or coordinates stay unsupported with NaN values and their
+support masks; no epsilon scale is substituted.
+
+The scaled coordinates remain at `/measurements/v3_4/coordinates`, with
+`provenance/coordinate_realization=mnps_v3_4_within_subject_9d`. The complete
+fitted manifest is embedded at
+`/measurements/v3_4/provenance/within_subject_anchor_manifest_json`, and its
+identity is in the same provenance group. The Jacobian layer is named
+`v3_4_within_subject`; opt-in drift, diffusion and one-step outputs use that
+same explicit layer when enabled.
+
+This calibration uses the same recording windows it transforms. It removes
+between-recording location and scale differences by design, so its coordinate
+values and dynamics are suitable for within-recording questions but should not
+be compared as absolute levels across subjects or recordings. It remains
+experimental and `qualified=false`. The run-level
+`mnps_v3_4_anchor_selection.json` records the local-fit mode and measurement
+surface so a resumed run cannot mix it with a different anchor realization.

@@ -617,14 +617,307 @@ def _validate_feature_implementation_hashes(features: pd.DataFrame) -> None:
             )
 
 
+def _fit_separately_per_recording(config: Mapping[str, Any]) -> bool:
+    v34, scaling = _scaling_config(config)
+    return bool(v34 and v34.get("enabled", False) and scaling.get("fit_separately_per_recording", False))
+
+
+def _within_subject_recording_identity(
+    features: pd.DataFrame,
+    config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Resolve one subject and one summarize recording group for local fitting."""
+    participants, status = _target_participants(features)
+    if status != "known" or len(participants) != 1:
+        raise ValueError(
+            "within_subject_anchor_requires_exactly_one_participant; "
+            f"found {sorted(participants)}"
+        )
+
+    def one_value(field: str, aliases: tuple[str, ...]) -> str | None:
+        for column in aliases:
+            if column not in features.columns:
+                continue
+            values = [
+                str(value).strip()
+                for value in features[column].dropna().unique().tolist()
+                if str(value).strip()
+            ]
+            if len(values) > 1:
+                raise ValueError(
+                    f"within_subject_anchor_requires_one_recording_group; "
+                    f"{field} has multiple values: {values[:5]}"
+                )
+            if values:
+                return values[0]
+        return None
+
+    source_paths = sorted({
+        str(value).strip()
+        for value in features.get("file", pd.Series(dtype=object)).dropna().astype(str)
+        if str(value).strip()
+    })
+    source_files = sorted({
+        Path(str(value)).name
+        for value in source_paths
+    })
+    if len(source_paths) > 1:
+        raise ValueError(
+            "within_subject_anchor_requires_one_recording_group; "
+            f"feature rows reference {len(source_paths)} source files"
+        )
+
+    session_id = one_value("session_id", ("_session", "session", "session_id"))
+    task = one_value("task", ("_task", "task"))
+    run_id = one_value("run_id", ("_run", "run", "run_id"))
+    acquisition_id = one_value("acquisition_id", ("_acq", "acquisition", "acq"))
+    if not any((session_id, run_id, acquisition_id, source_files)):
+        raise ValueError(
+            "within_subject_anchor_requires_recording_identity_fields; "
+            "session/run/acquisition or a source file is required (task alone is ambiguous)"
+        )
+
+    v34 = resolve_v3_4_config(config)
+    surface = v34.get("measurement_surface", {}) if isinstance(v34, Mapping) else {}
+    surface = surface if isinstance(surface, Mapping) else {}
+    overlay = surface.get("dataset_overlay", {})
+    overlay = overlay if isinstance(overlay, Mapping) else {}
+    return {
+        "dataset_id": overlay.get("dataset_id") or config.get("dataset_id"),
+        "subject_id": next(iter(participants)),
+        "session_id": session_id,
+        "task": task,
+        "run_id": run_id,
+        "acquisition_id": acquisition_id,
+        "source_file_names": source_files,
+        "measurement_surface": coordinates._require_single_surface(features),
+    }
+
+
+def _apply_within_subject_anchor_values(
+    payload: dict[str, Any],
+    frame: pd.DataFrame,
+    manifest: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Apply supported local robust scales without hiding degenerate dimensions."""
+    transformed, feature_names = coordinates._input_matrix(frame)
+    feature_scaled = coordinates._feature_scaled_values(
+        transformed, feature_names, manifest["feature_anchors"]
+    )
+    coordinate_pre_reference = coordinates._assemble_coordinates(feature_scaled, feature_names)
+    coordinate_values = np.full_like(coordinate_pre_reference, np.nan, dtype=np.float64)
+    coordinate_anchors = manifest.get("coordinate_anchors", {})
+    for j, name in enumerate(coordinates.COORDINATE_ORDER):
+        anchor = coordinate_anchors.get(name, {}) if isinstance(coordinate_anchors, Mapping) else {}
+        if not isinstance(anchor, Mapping) or anchor.get("status") != "computed":
+            continue
+        try:
+            center = float(anchor["center"])
+            scale = float(anchor["scale"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not math.isfinite(center) or not math.isfinite(scale) or scale <= 0:
+            continue
+        supported = np.isfinite(coordinate_pre_reference[:, j])
+        coordinate_values[supported, j] = (coordinate_pre_reference[supported, j] - center) / scale
+    payload["feature_scaled_values"] = {
+        "values": feature_scaled,
+        "names": feature_names,
+        "support": np.isfinite(feature_scaled).astype(np.uint8),
+    }
+    payload["coordinate_pre_reference_values"] = coordinate_pre_reference
+    payload["coordinates"] = {
+        "values": coordinate_values,
+        "names": list(coordinates.COORDINATE_ORDER),
+    }
+    payload["coordinate_validity_mask"] = np.isfinite(coordinate_values).astype(np.uint8)
+    payload["complete_9d_mask"] = np.isfinite(coordinate_values).all(axis=1).astype(np.uint8)
+    return payload
+
+
+def _build_within_subject_measurement_export(
+    features: pd.DataFrame,
+    config: Mapping[str, Any],
+    *,
+    artifact_qc_applied: bool | None,
+) -> dict[str, Any] | None:
+    """Fit and apply one experimental v3.4 reference within a summarize recording."""
+    payload = _build_unanchored_payload(
+        features, config, artifact_qc_applied=artifact_qc_applied
+    )
+    if not isinstance(payload, dict):
+        return None
+    provenance = dict(payload.get("provenance", {}) or {})
+    provenance.update({
+        "anchor_mode": "within_subject",
+        "coordinate_realization": "mnps_v3_4_within_subject_9d",
+        "anchor_scope": "within_one_summarize_recording_group",
+        "anchor_application_status": "unsupported_within_subject_application",
+        "anchor_application_failure_reason": None,
+        "anchor_qualified": False,
+        "qualification_status": "unqualified",
+        "qualification_reasons": [
+            "the anchor is fitted and applied to the same recording windows",
+            "within-subject coordinates do not preserve between-recording location or scale differences",
+            "the local anchor is experimental and not a qualified population reference",
+        ],
+    })
+    payload["provenance"] = provenance
+    payload["status"] = "experimental_within_subject_anchor_unsupported"
+    payload["qualified"] = False
+
+    try:
+        _validate_feature_implementation_hashes(features)
+        recorded = provenance.get("implementation_hashes_recorded_by_features", [])
+        current = provenance.get("implementation_hashes_at_summarize")
+        if len(recorded) != 1 or recorded[0] != current:
+            raise ValueError(
+                "within_subject_anchor_requires_one_feature_implementation_hash_manifest "
+                "matching the summarize runtime"
+            )
+
+        recording_identity = _within_subject_recording_identity(features, config)
+        identity_hash = _canonical_hash(recording_identity)
+        subject_token = re.sub(r"[^A-Za-z0-9_-]+", "_", str(recording_identity["subject_id"]))
+        anchor_id = f"mnps_v3_4_within_{subject_token}_{identity_hash[:16]}"
+
+        fit_config = copy.deepcopy(dict(config))
+        fit_v34 = resolve_v3_4_config(fit_config)
+        fit_scaling = dict(fit_v34.get("scaling", {}) or {})
+        fit_scaling.update({
+            "anchor_id": None,
+            "anchor_manifest": None,
+            "anchor_manifests_by_condition": {},
+            "anchor_scope": "within one summarize recording group; fit and apply overlap",
+        })
+        fit_v34["scaling"] = fit_scaling
+        manifest = coordinates.fit_anchor_manifest(
+            features,
+            fit_config,
+            anchor_id=anchor_id,
+            minimum_participants=1,
+        )
+        reference = dict(manifest.get("reference", {}) or {})
+        reference.update({
+            "scope": "within_one_summarize_recording_group",
+            "recording_identity": recording_identity,
+            "fit_method_version": "within_subject_robust_anchor_v1",
+            "participants": [recording_identity["subject_id"]],
+            "participant_count": 1,
+            "participant_weighting": "single participant; equal weights over this recording's finite windows",
+            "fit_and_apply_overlap": True,
+            "evaluation_status": "transductive_within_recording_calibration_not_held_out_validation",
+            "condition": coordinates._recording_condition(features) or "all_rows_in_recording_group",
+            "conditions_used_for_anchor_fit": "all rows in the summarize recording group",
+            "session_policy": "one subject/session/task/run/acquisition summarize group; multiple source files rejected",
+        })
+        manifest["reference"] = reference
+        measurement_surface = fit_v34.get("measurement_surface", {}) if isinstance(fit_v34, Mapping) else {}
+        measurement_surface = measurement_surface if isinstance(measurement_surface, Mapping) else {}
+        units = measurement_surface.get("feature_units", {})
+        manifest["feature_units"] = dict(units) if isinstance(units, Mapping) else {}
+        manifest["measurement_surface_sha256"] = _canonical_hash(measurement_surface)
+        manifest["anchor_fit_source"] = {
+            "source": "in_memory_summarize_feature_rows",
+            "window_count": int(len(features)),
+            "features_table_sha256": None,
+            "features_table": None,
+            "fitting_implementation_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "feature_implementation_hashes": current,
+        }
+        manifest.pop("anchor_hash", None)
+        manifest["anchor_hash"] = _canonical_hash(manifest)
+        payload = _apply_within_subject_anchor_values(payload, features, manifest)
+        coordinate_values = np.asarray(payload["coordinates"]["values"], dtype=np.float64)
+        if not np.isfinite(coordinate_values).any():
+            raise ValueError("within_subject_anchor_produced_no_finite_scaled_coordinates")
+
+        manifest_json = json.dumps(
+            manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+        )
+        manifest_file_sha256 = hashlib.sha256(manifest_json.encode("utf-8")).hexdigest()
+        provenance = dict(payload.get("provenance", {}) or {})
+        provenance.update({
+            "anchor_id": anchor_id,
+            "anchor_hash": manifest["anchor_hash"],
+            "anchor_manifest_sha256": manifest_file_sha256,
+            "anchor_manifest_path": "embedded:provenance/within_subject_anchor_manifest_json",
+            "anchor_schema": manifest["schema"],
+            "anchor_definition_version": manifest["definition_version"],
+            "anchor_status": manifest["status"],
+            "anchor_qualified": False,
+            "anchor_reference_condition": reference["condition"],
+            "anchor_reference_identity": {
+                "dataset_id": recording_identity.get("dataset_id"),
+                "recording_identity": recording_identity,
+                "reference_participant_count": 1,
+            },
+            "anchor_reference_participants": list(reference.get("participants", [])),
+            "anchor_recording_identity_json": json.dumps(
+                recording_identity, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+            ),
+            "within_subject_anchor_manifest_json": manifest_json,
+            "anchor_fit_scope": reference["evaluation_status"],
+            "reference_fit_and_apply_overlap": True,
+            "reference_evaluation_status": reference["evaluation_status"],
+            "evaluation_status": reference["evaluation_status"],
+            "application_scope": "within_one_summarize_recording_group",
+            "anchor_application_status": "computed_within_subject",
+            "anchor_application_failure_reason": None,
+        })
+        payload["provenance"] = provenance
+        payload["status"] = "experimental_within_subject_anchor_applied"
+        payload["qualified"] = False
+    except Exception as exc:
+        coordinates_group = payload.get("coordinates", {})
+        existing_coordinates = (
+            np.asarray(coordinates_group.get("values"), dtype=np.float64)
+            if isinstance(coordinates_group, Mapping) and coordinates_group.get("values") is not None
+            else np.empty((0, len(coordinates.COORDINATE_ORDER)), dtype=np.float64)
+        )
+        payload["coordinates"] = {
+            "values": np.full_like(existing_coordinates, np.nan),
+            "names": list(coordinates.COORDINATE_ORDER),
+        }
+        feature_scaled_group = payload.get("feature_scaled_values", {})
+        existing_feature_scaled = (
+            np.asarray(feature_scaled_group.get("values"), dtype=np.float64)
+            if isinstance(feature_scaled_group, Mapping) and feature_scaled_group.get("values") is not None
+            else np.empty((existing_coordinates.shape[0], len(coordinates.FEATURE_ORDER)), dtype=np.float64)
+        )
+        payload["feature_scaled_values"] = {
+            "values": np.full_like(existing_feature_scaled, np.nan),
+            "names": list(coordinates.FEATURE_ORDER),
+            "support": np.zeros_like(existing_feature_scaled, dtype=np.uint8),
+        }
+        payload["coordinate_pre_reference_values"] = np.full_like(existing_coordinates, np.nan)
+        payload["coordinate_validity_mask"] = np.zeros_like(existing_coordinates, dtype=np.uint8)
+        payload["complete_9d_mask"] = np.zeros((existing_coordinates.shape[0],), dtype=np.uint8)
+        provenance = dict(payload.get("provenance", {}) or {})
+        provenance["anchor_application_status"] = "unsupported_within_subject_application"
+        provenance["anchor_application_failure_reason"] = str(exc)
+        payload["provenance"] = provenance
+        payload["status"] = "experimental_within_subject_anchor_unsupported"
+        payload["qualified"] = False
+    return payload
+
+
 def build_measurement_export_with_external_anchor(
     features: pd.DataFrame,
     config: Mapping[str, Any],
     *,
     artifact_qc_applied: bool | None = None,
 ) -> dict[str, Any] | None:
-    """Build the normal payload and, only when explicitly selected, apply a frozen anchor."""
+    """Build v3.4 measurements with either the opted-in local or configured frozen anchor."""
     from .coordinates import build_measurement_export
+
+    if _fit_separately_per_recording(config):
+        v34 = resolve_v3_4_config(config)
+        if not v34 or not bool(v34.get("enabled", False)):
+            raise ValueError("Within-subject MNPS 3.4 scaling requires an explicitly enabled v3.4 configuration")
+        return _build_within_subject_measurement_export(
+            features, config, artifact_qc_applied=artifact_qc_applied
+        )
 
     try:
         loaded = load_selected_anchor(config)
@@ -822,6 +1115,28 @@ def build_measurement_export_with_external_anchor(
 
 def anchor_run_fingerprint(config: Mapping[str, Any]) -> dict[str, Any] | None:
     """Return the run-level identity that prevents an explicit anchor mix on resume."""
+    if _fit_separately_per_recording(config):
+        v34 = resolve_v3_4_config(config)
+        measurement_surface = v34.get("measurement_surface", {}) if isinstance(v34, Mapping) else {}
+        measurement_surface = measurement_surface if isinstance(measurement_surface, Mapping) else {}
+        scaling = v34.get("scaling", {}) if isinstance(v34, Mapping) else {}
+        scaling = scaling if isinstance(scaling, Mapping) else {}
+        within_subject_definition = {
+            "fit_separately_per_recording": True,
+            "robust_z": scaling.get("robust_z"),
+            "pipeline": scaling.get("pipeline"),
+            "nonpositive_log_input_policy": scaling.get("nonpositive_log_input_policy"),
+            "degenerate_scale_policy": scaling.get("robust_z", {}).get("degenerate_scale_policy")
+            if isinstance(scaling.get("robust_z"), Mapping) else None,
+        }
+        return {
+            "anchor_mode": "within_subject",
+            "coordinate_realization": "mnps_v3_4_within_subject_9d",
+            "anchor_fit_scope": "one_summarize_recording_group_per_h5",
+            "within_subject_definition_sha256": _canonical_hash(within_subject_definition),
+            "target_measurement_surface_sha256": _canonical_hash(measurement_surface),
+            "definition_version": str(v34.get("definition_version", "3.4")) if isinstance(v34, Mapping) else "3.4",
+        }
     try:
         loaded = load_selected_anchor(config)
     except (OSError, ValueError) as exc:
@@ -884,8 +1199,8 @@ def guard_run_anchor_selection(
             raise ValueError(f"Cannot validate existing MNPS 3.4 run anchor selection at {path}: {exc}") from exc
         if fingerprint is None:
             raise ValueError(
-                "This summarize run is pinned to an external MNPS 3.4 anchor. "
-                "Resume it with the same explicit anchor selection or start a new run directory."
+                "This summarize run is pinned to an MNPS 3.4 coordinate-reference realization. "
+                "Resume it with the same anchor mode and selection or start a new run directory."
             )
         if existing != fingerprint:
             raise ValueError(
@@ -898,8 +1213,9 @@ def guard_run_anchor_selection(
     existing_h5 = list(Path(run_dir).rglob("*.h5"))
     if existing_h5:
         raise ValueError(
-            "Cannot safely apply a selected MNPS 3.4 anchor while resuming a run without its anchor "
-            f"selection record; found {len(existing_h5)} existing H5 files. Start a new run directory."
+            "Cannot safely apply the selected MNPS 3.4 coordinate-reference realization while resuming "
+            "a run without its selection record; "
+            f"found {len(existing_h5)} existing H5 files. Start a new run directory."
         )
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(fingerprint, indent=2, ensure_ascii=False), encoding="utf-8")

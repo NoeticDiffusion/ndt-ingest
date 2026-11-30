@@ -97,6 +97,22 @@ def test_anchored_layer_is_used_only_after_the_anchor_applied():
     assert out["jacobian"]["computation_status"] == "computed"
 
 
+def test_within_subject_layer_is_named_separately_from_external_anchor():
+    values, start, end = _trajectory()
+    payload = _payload(
+        values, start, end, anchor_status="computed_within_subject",
+        complete=np.ones((values.shape[0],), dtype=bool),
+    )
+    payload["coordinates"]["values"] = values * 0.1 + 0.3
+    payload["provenance"]["anchor_mode"] = "within_subject"
+
+    out = attach_v3_4_jacobian(payload, _config())
+
+    assert out["jacobian"]["coordinate_layer"] == "v3_4_within_subject"
+    assert out["jacobian"]["coordinate_unit_note"] == "within_recording_robust_scores"
+    assert out["jacobian"]["computation_status"] == "computed"
+
+
 def test_disabled_flag_leaves_the_coordinate_payload_without_a_jacobian():
     values, start, end = _trajectory()
     payload = _payload(values, start, end, anchor_status="unsupported_anchor_application")

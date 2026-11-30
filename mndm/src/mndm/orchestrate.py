@@ -958,6 +958,37 @@ def cmd_features(
                         f.write(f"{file_rel}: {error}\n")
                 logger.warning("Failed files logged to %s (%s failures)", failed_path, len(failed_files))
 
+            if not io_policy.get("merge_feature_shards", True):
+                if not io_policy.get("write_csv", False) or io_policy.get("write_parquet", False):
+                    raise ValueError(
+                        "CSV-shard-only output requires CSV writes and forbids Parquet writes"
+                    )
+                existing_tables = [
+                    path.name
+                    for path in (ds_path / "features.csv", ds_path / "features.parquet")
+                    if path.exists()
+                ]
+                if existing_tables:
+                    raise ValueError(
+                        "CSV-shard-only output requires a fresh dataset root without merged tables; "
+                        f"found {existing_tables}"
+                    )
+                csv_shards = sorted(ds_path.glob("features_*.csv"))
+                if csv_shards:
+                    logger.info(
+                        "Retaining %d per-recording CSV feature shard(s); skipped feature-table "
+                        "merge and Parquet consolidation by feature_storage.merge_feature_shards=false. "
+                        "Per-recording QC artifacts remain in qc_artifacts.",
+                        len(csv_shards),
+                    )
+                else:
+                    logger.warning(
+                        "No per-recording CSV feature shards generated for %s; downstream shard "
+                        "validation will determine whether this extraction is usable",
+                        ds_id,
+                    )
+                continue
+
             temp_count = len(list(ds_path.glob("features_*.csv"))) + len(list(ds_path.glob("features_*.parquet")))
             merged_df = merge_temp_features(
                 ds_path,

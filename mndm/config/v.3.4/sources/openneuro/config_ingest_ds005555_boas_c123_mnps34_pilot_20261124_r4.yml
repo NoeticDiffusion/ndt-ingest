@@ -1,0 +1,17 @@
+# Clean bounded pilot with only MNE's problematic Numba dispatcher bypassed.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_20261124_r2.yml
+
+pilot_selection:
+  subject_ids: [sub-100, sub-105]
+  purpose: measurement_and_provenance_only
+  outcomes_and_stage_contrasts: forbidden
+  rationale: "Bounded replay of prior support-binding pilot identities on a fresh MNPS 3.4 surface."
+  runtime_override: "Patch mne.io.base._arange_div with numpy.arange division; leave Numba JIT enabled for the remaining pipeline."
+
+epoching:
+  length_s: 8.0
+  step_s: 4.0
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/pilot_r4"

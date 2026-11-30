@@ -18,7 +18,11 @@ from .jacobian_adapter import _ANCHOR_APPLIED
 
 SCHEMA = "mndm.mnps_v3_4.dynamics.v1"
 DEFAULT_WINDOW_STEP_TOLERANCE_SEC = 1e-9
-_LAYER_NAMES = {"raw": "v3_4_raw", "anchored": "v3_4_anchored"}
+_LAYER_NAMES = {
+    "raw": "v3_4_raw",
+    "anchored": "v3_4_anchored",
+    "within_subject": "v3_4_within_subject",
+}
 
 
 def attach_v3_4_dynamics(
@@ -137,6 +141,10 @@ def _build_dynamics(
     provenance = payload.get("provenance")
     provenance = provenance if isinstance(provenance, Mapping) else {}
     anchor_status = _as_text(provenance.get("anchor_application_status"))
+    anchor_mode = _as_text(provenance.get("anchor_mode"))
+    within_subject_applied = (
+        anchor_mode == "within_subject" and anchor_status == "computed_within_subject"
+    )
     anchor_identity = {
         key: _as_text(provenance.get(source))
         for key, source in (
@@ -165,11 +173,17 @@ def _build_dynamics(
     anchored_group = payload.get("coordinates")
     anchored_group = anchored_group if isinstance(anchored_group, Mapping) else {}
     anchored_values = _coordinate_values(anchored_group, n_windows, len(names))
-    anchored_valid = complete & np.isfinite(anchored_values).all(axis=1)
+    scaled_coordinate_valid = complete & np.isfinite(anchored_values).all(axis=1)
+    anchored_valid = scaled_coordinate_valid.copy()
     anchor_applied = anchor_status in _ANCHOR_APPLIED
     if not anchor_applied:
         anchored_valid[:] = False
     anchored_state = _masked_state(anchored_values, anchored_valid)
+    within_subject_valid = (
+        scaled_coordinate_valid if within_subject_applied
+        else np.zeros_like(scaled_coordinate_valid)
+    )
+    within_subject_state = _masked_state(anchored_values, within_subject_valid)
 
     layer_cfg = block.get("coordinate_layers")
     layer_cfg = layer_cfg if isinstance(layer_cfg, Mapping) else {}
@@ -177,7 +191,10 @@ def _build_dynamics(
     for layer_key, values, valid in (
         ("raw", raw_state, raw_valid),
         ("anchored", anchored_state, anchored_valid),
+        ("within_subject", within_subject_state, within_subject_valid),
     ):
+        if layer_key == "within_subject" and layer_key not in layer_cfg and not within_subject_applied:
+            continue
         layer_name = _LAYER_NAMES[layer_key]
         cfg = layer_cfg.get(layer_key, {})
         cfg = cfg if isinstance(cfg, Mapping) else {}
@@ -190,14 +207,26 @@ def _build_dynamics(
                 coordinate_unit_note="dimensionless_reference_scores",
             )
             continue
-        if layer_key == "anchored" and not all(anchor_identity.values()):
+        if layer_key == "within_subject" and not within_subject_applied:
             results[layer_name] = _unavailable(
-                "anchor_identity_incomplete", names, layer=layer_name,
-                coordinate_unit_note="dimensionless_reference_scores",
+                "within_subject_anchor_not_applied", names, layer=layer_name,
+                coordinate_unit_note="within_recording_robust_scores",
+            )
+            continue
+        if layer_key in {"anchored", "within_subject"} and not all(anchor_identity.values()):
+            results[layer_name] = _unavailable(
+                "anchor_identity_incomplete" if layer_key == "anchored" else "within_subject_anchor_identity_incomplete",
+                names, layer=layer_name,
+                coordinate_unit_note=(
+                    "dimensionless_reference_scores" if layer_key == "anchored"
+                    else "within_recording_robust_scores"
+                ),
             )
             continue
 
-        family_config = _family_config(block, include_one_step=layer_key == "anchored")
+        family_config = _family_config(
+            block, include_one_step=layer_key in {"anchored", "within_subject"}
+        )
         if not any(bool(family_config.get(key, {}).get("enabled", False)) for key in ("drift", "diffusion", "one_step")):
             continue
         segment = _continuous_valid_segments(valid, center, expected_step, step_tolerance)
@@ -216,7 +245,9 @@ def _build_dynamics(
             "coordinate_layer": layer_name,
             "coordinate_names": names,
             "coordinate_unit_note": (
-                "mixed_source_units" if layer_key == "raw" else "dimensionless_reference_scores"
+                "mixed_source_units" if layer_key == "raw"
+                else "within_recording_robust_scores" if layer_key == "within_subject"
+                else "dimensionless_reference_scores"
             ),
             "window_center_sec": center,
             "window_index": np.arange(n_windows, dtype=np.int32),
@@ -233,7 +264,9 @@ def _build_dynamics(
                 "window_center_sha256": _array_hash(center),
                 "complete_window_mask_sha256": _array_hash(valid.astype(np.float64)),
                 "anchor_application_status": anchor_status,
-                **(anchor_identity if layer_key == "anchored" else {}),
+                "anchor_mode": anchor_mode or None,
+                "anchor_scope": _as_text(provenance.get("anchor_scope")) or None,
+                **(anchor_identity if layer_key in {"anchored", "within_subject"} else {}),
                 "v3_4_dynamics_config": v3_4_config,
                 "v3_4_dynamics_config_sha256": _json_hash(v3_4_config),
                 "expected_window_step_sec": float(expected_step),
@@ -268,6 +301,8 @@ def _build_dynamics(
         "provenance": {
             "definition_version": "mnps_v3_4_dynamics_v1",
             "anchor_application_status": anchor_status,
+            "anchor_mode": anchor_mode or None,
+            "anchor_scope": _as_text(provenance.get("anchor_scope")) or None,
             **anchor_identity,
         },
     }

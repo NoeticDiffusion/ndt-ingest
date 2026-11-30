@@ -54,7 +54,7 @@ _DISTANCE_FLOOR = 1e-12
 _SUBJECT_ANCHORED_LAYERS = frozenset(
     {"coords_3d_subject_anchored", "subject_anchored"}
 )
-_V3_4_LAYERS = frozenset({"v3_4_raw", "v3_4_anchored"})
+_V3_4_LAYERS = frozenset({"v3_4_raw", "v3_4_anchored", "v3_4_within_subject"})
 
 
 def _finalize(result: Mapping[str, Any]) -> dict[str, Any]:

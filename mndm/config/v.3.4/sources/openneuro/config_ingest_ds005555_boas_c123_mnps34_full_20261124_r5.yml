@@ -1,0 +1,24 @@
+# Stage-blind 100-recording MNPS 3.4 primary rerun.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_full_20261124_r4.yml
+
+epoching:
+  length_s: 8.0
+  step_s: 4.0
+  datasets:
+    ds005555:
+      length_s: 8.0
+      step_s: 4.0
+      sampling:
+        enabled: false
+        method: null
+        read_bids_events: false
+
+sleep_annotations:
+  enabled: false
+  datasets:
+    ds005555:
+      enabled: false
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/full_r5"

@@ -6,6 +6,10 @@ group. For `/measurements/v3_4/`, its masks, provenance, standalone sidecar,
 and legacy-output coexistence, see
 [`MNPS_VERSIONED_GUIDE.md`](MNPS_VERSIONED_GUIDE.md). Do not interpret v3.4
 values using the legacy `coords_9d` or Jacobian definitions below.
+The opt-in per-recording fit at `scaling.fit_separately_per_recording: true`
+produces a distinct `v3_4_within_subject` realization; its scale scope and
+embedded H5 anchor manifest are described in
+[`config/v.3.4/ANCHOR_APPLICATION.md`](config/v.3.4/ANCHOR_APPLICATION.md).
 
 This file documents the **canonical groups/datasets and the attributes needed to
 interpret them**, written by the MNDM summarization pipeline into each `*.h5`.

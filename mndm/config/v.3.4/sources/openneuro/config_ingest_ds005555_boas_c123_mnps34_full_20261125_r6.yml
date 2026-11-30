@@ -1,0 +1,12 @@
+# Full registered v3.4 rerun; stage labels are unavailable to feature preprocessing.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_full_20261124_r5.yml
+
+preprocess:
+  quality_interval_policy:
+    datasets:
+      ds005555:
+        read_stage_events: false
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/full_r6"

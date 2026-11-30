@@ -1,0 +1,15 @@
+# Primary 100-recording MNPS 3.4 rerun. The dataset-level epoching override is
+# explicit because imported ds005555 settings otherwise restore 30 s / 30 s.
+imports:
+  - ./config_ingest_ds005555_boas_c123_mnps34_20261124_r2.yml
+
+epoching:
+  length_s: 8.0
+  step_s: 4.0
+  datasets:
+    ds005555:
+      length_s: 8.0
+      step_s: 4.0
+
+paths:
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261124_boas_ds005555_mnps_v3_4_c123/full_r4"

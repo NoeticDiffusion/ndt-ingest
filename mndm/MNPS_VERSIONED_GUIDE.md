@@ -285,6 +285,13 @@ status; they do not qualify the target transfer. With no applied anchor,
 Detailed CLI/config semantics and custom manifest behavior are in
 [`ANCHOR_APPLICATION.md`](config/v.3.4/ANCHOR_APPLICATION.md).
 
+The `scaling.fit_separately_per_recording: true` option instead fits a separate
+robust reference in each summarize recording group. This emits the distinct
+`mnps_v3_4_within_subject_9d` realization, with its full fitted manifest
+embedded in H5 provenance. It is transductive within the recording and removes
+between-recording level and scale differences; it is intended for within-
+recording trajectories, not absolute cross-subject coordinate comparisons.
+
 ## Reference cohort, output inventory, and qualification
 
 The frozen cohort selection is session 1, `acq-pre`, with one EyesClosed and
@@ -407,6 +414,29 @@ inspection, open `/measurements/v3_4`, read the `coordinate_validity_mask` and
 compatibility, and failure reasons. A
 strict mismatch can leave the raw groups usable while making the anchored
 coordinate group invalid.
+
+## Stage-blind ds005555 preprocessing
+
+For ds005555, preprocessing has a separate source-quality path that can read
+`*_events.tsv` `stage_hum` values and create `source_stage_hum_code_8` quality
+intervals. Disabling `epoching.datasets.ds005555.sampling.read_bids_events`
+does not disable that independent path. A stage-blind feature extraction must
+also set:
+
+```yaml
+preprocess:
+  quality_interval_policy:
+    datasets:
+      ds005555:
+        read_stage_events: false
+```
+
+With this flag false, preprocessing records
+`source_stage_hum_code_8_status: disabled_by_quality_policy` without opening
+the events TSV. Other raw EEG and raw-annotation quality checks remain
+available. The default is true for legacy compatibility; downstream analyses
+such as C3 may read human stage events separately after the measurement
+surface and its support have been frozen.
 
 ## Verification status
 

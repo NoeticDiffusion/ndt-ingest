@@ -2,7 +2,7 @@
 #set page(numbering: "1")
 
 #show: netn-template.with(
-  title: "Supplementary Methods: EEG Contract and MEG/LFP Pilots",
+  title: "Supplementary Methods: EEG Contract and Separate Modality Paths",
   short-title: "Supplementary Methods S1",
   subtitle: "Core EEG methods and separate modality-specific engineering branches",
   authors: (
@@ -12,15 +12,28 @@
     "Langell Konsult AB, Vallentuna, Sweden",
   ),
   corresponding-author: "Robin Langell, hello@noeticdiffusion.com",
-  keywords: ("supplementary methods", "EEG", "MEG", "LFP", "robust reference", "HDF5"),
+  keywords: ("supplementary methods", "EEG", "MEG", "LFP", "fMRI", "robust reference", "HDF5"),
   article-type: "Supplement"
 )
 
 = S1.1 Scope and identity
 
-This supplement specifies the experimental flat nine-coordinate EEG definition described in the main article, then documents separate optional Jacobian/dynamics exports and modality-specific MEG and LFP engineering pilots. The EEG schema identifier is mndm.mnps_v3_4.experimental_flat_9d.v1. The repository package version is 3.1.0; 3.4 names a measurement definition, not a software release. The MEG and LFP examples have their own schemas, sensor realizations, units, and support rules. Some component labels or orders may coincide with EEG, but that does not establish measurement comparability or cross-modal equivalence. The authoritative implementation is under mndm/src/mndm/mnps/v3_4 and its opt-in configurations are under mndm/config/v.3.4.
+This supplement specifies the experimental flat nine-coordinate EEG definition described in the main article, then documents separate optional Jacobian/dynamics exports, modality-specific MEG and LFP pilots, and the repository's existing fMRI path. The EEG schema identifier is mndm.mnps_v3_4.experimental_flat_9d.v1. The repository package version is 3.1.0; 3.4 names a measurement definition, not a software release. The MEG and LFP examples have their own schemas, sensor realizations, units, and support rules. Some component labels or orders may coincide with EEG, but that does not establish measurement comparability or cross-modal equivalence. The authoritative EEG v3.4 implementation is under mndm/src/mndm/mnps/v3_4 and its opt-in configurations are under mndm/config/v.3.4. The repository's fMRI workflow uses a contract introduced in release v3.0.2, preserved separately from MNPS 3.4; it is not part of the EEG schema.
 
 The nine values are emitted at the window level in fixed order. No subject-level universal summary is created by this definition. A downstream analysis can choose a window, a session summary, or a trajectory according to its own protocol.
+
+== S1.1.1 Relationship between NDT and NMD
+
+Figure @fig-s1-ndt-nmd-relationship separates three roles. NDT is a theoretical framework that can frame questions about neural states and possible futures. NeuralManifoldDynamics (NMD) is an empirical measurement system: it turns selected recordings into versioned values and preserves their estimator realization, time support, QC, validity, and provenance. Downstream analysis, such as nmd-analysis, chooses the scientific contrast, null controls, acceptance rules, and biological interpretation for a particular use.
+
+The dashed arrow denotes conceptual framing, not a data transformation. The solid arrows show the declared study-protocol and empirical-data flow. NMD does not implement or validate NDT, and the MNPS 3.4 chart is not a mathematical prerequisite for NDT. NDT-oriented analyses may use other adequately characterized measurement systems; NMD measurements may also be used in studies that do not adopt NDT.
+
+#figure(
+  image("figures/ndt_nmd_relationship.svg", width: 100%),
+  caption: [
+    Conceptual boundary between theory, measurement, and analysis. The figure distinguishes NDT's role in framing research questions from NMD's role in producing auditable measurements and the downstream analyst's role in qualification and interpretation.
+  ],
+) <fig-s1-ndt-nmd-relationship>
 
 = S1.2 Common preprocessing and window support
 
@@ -29,6 +42,8 @@ The ds005385 reference configuration uses session-1 pre-task eyes-open and eyes-
 Windows have an 8 s duration and a 4 s step. The exported start and end times define the effective grid. Windows do not cross source-file boundaries or detected discontinuities. The alpha-envelope candidate is calculated from continuous finite segments and requires 10 s of source support on each side of the window. A window inside the edge guard or spanning a segment boundary is unsupported for that candidate. This candidate-specific restriction does not erase other computable coordinates.
 
 The reference cohort used metadata and required sidecars for selection. It did not use signal values to choose recordings. A missing raw-file hash means that selection-to-HDF5 identity is not a byte-level signal verification. Artifact QC was not established by the selection.
+
+The specified preprocessing recipe makes this measurement realization inspectable but does not establish that it is optimal or robust to alternatives. A multiverse study found that preprocessing choices changed EEG decoding outcomes, but it studied classification rather than the MNPS features reported here; it motivates predeclared sensitivity analyses rather than importing settings from that task @Kessler2025Preprocessing. Provenance tools such as Alpaca capture analysis inputs, outputs, and function parameters; NMDM documents run provenance in its own output contract and does not implement Alpaca @Kohler2024Alpaca.
 
 = S1.3 Feature definitions
 
@@ -226,6 +241,14 @@ was unset, so parity against the earlier JIT-disabled pilot has not been
 established. This one-recording smoke does not test between-run reliability or
 support coordinate replacement.
 
+== S1.8.3 Existing fMRI workflow and evidence boundary
+
+The repository retains a common fMRI ingest and measurement path with a contract introduced in release v3.0.2. It extracts regional time series from BOLD using a declared atlas and preserves repetition-time source, atlas-to-BOLD spatial checks, filtering, and nuisance-regression provenance. fMRI writes from v3.0.2 onward use the separate HDF5 contract identifier mndm.fmri_h5_contract.v2. These outputs are not the MNPS 3.4 EEG coordinates and do not share their sensor realization, anchor, or scale.
+
+In the common fMRI configuration, the 3D Jacobian requires determined neighborhood support and forbids neighbors across time-coverage gaps; its capability remains limited. The 9D Jacobian and regional MNPS paths are disabled by default. No hemodynamic-response deconvolution is applied. The support gate has synthetic and contract-level checks, but the documented P5 work did not validate it on a reference fMRI dataset. A finite output is not evidence of a qualified fMRI chart.
+
+A historical pilot used OpenNeuro ds007216 version 1.0.0, a simultaneous EEG-fMRI dataset @openneuro_ds007216_v100. Its BOLD derivative was produced with a lightweight first-pass normalization (motion correction, rigid functional-to-T1w alignment, and affine T1w-to-MNI alignment), not a full fMRIPrep workflow. In a replay audit of the historical Jacobian path at code revision ba91e65, a 140 s interval between window starts at 64 s and 204 s left 96 s without window coverage. The stored neighborhood matrix had 49/150 directed links across this boundary, and 12/13 Jacobian centers drew support from both sides, even though all 13 returned finite matrices. The historical fMRI Jacobian result is therefore method-limited for that recording and code revision. It does not establish the behavior of the current gap-aware common profile, nor does that profile's configuration establish real-dataset validity. No fMRI recording is analyzed as a current result in this article.
+
 = S1.9 Cohort summary inventory
 
 Feature extraction covered 1,216 recordings and produced 55,183 windows: 27,651 eyes-closed and 27,532 eyes-open. Each condition's anchor was computed and applied for 608 recordings with no anchor identity failures. The reference run is descriptive and transductive.
@@ -242,7 +265,7 @@ The separate ds004148 session-repeatability analysis selected 60 participants an
 
 = S1.10 Reproduction and verification boundary
 
-Example commands from the repository root are:
+The source code and version-specific configurations are available in the public #link("https://github.com/NoeticDiffusion/NeuralManifoldDynamics")[NeuralManifoldDynamics GitHub repository]. The commands below assume the repository root as the working directory:
 
 #raw("$config = \"mndm/config/v.3.4/config_ingest_ds005385_baseline_eo_ec.yml\"\npython -m mndm.cli features --config $config --dataset ds005385\npython -m mndm.cli summarize --config $config --dataset ds005385\npython mndm/src/mndm/tools/mnps_v3_4_measurement_quality_audit.py --h5-root project/mnps2_audit/outputs/20261111_mnps_v3_4_ds005385_baseline_cohort/processed/ds005385/neuralmanifolddynamics_ds005385_20261112_004711 --out project/mnps2_audit/outputs/20261116_mnps_v3_4_measurement_quality_audit --figure-out project/articles/NeuralManifoldDynamics/figures/mnps_v3_4_dependency_heatmap.svg", block: true, lang: "powershell")
 

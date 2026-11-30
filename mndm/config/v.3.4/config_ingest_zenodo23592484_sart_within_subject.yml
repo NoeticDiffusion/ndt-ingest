@@ -1,0 +1,23 @@
+imports:
+  - ./config_ingest_zenodo23592484_sart_base.yml
+
+scaling:
+  anchor_scope: within_one_summarize_recording_group; fit and apply overlap
+  require_anchor_manifest_for_scaled_output: false
+  fit_separately_per_recording: true
+  missing_anchor_policy: retain_raw_mark_anchored_invalid
+  external_anchor:
+    preset: null
+    path: null
+    compatibility: strict
+    transfer_reason: null
+    reference_feature_units: null
+
+v3_4_dynamics:
+  coordinate_layers:
+    raw:
+      enabled: true
+    anchored:
+      enabled: false
+    within_subject:
+      enabled: true

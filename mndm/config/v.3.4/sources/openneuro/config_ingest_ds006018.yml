@@ -1,0 +1,197 @@
+# ds006018 — MNPS 3.4 source config composed on the shared EEG 9D contract.
+#
+# OpenNeuro snapshot 1.2.2 (2025-05-22), pinned:
+# "Cognitive Electrophysiology in Socioeconomic Context in Adulthood"
+# Authors: Elif Isbell, Amanda N. Peters, Dylan M. Richardson, Nancy E. R. De León.
+# DOI: 10.18112/openneuro.ds006018.v1.2.2
+# License: CC0. BIDSVersion: 1.9.0. Modalities: eeg. 127 subjects, no sessions.
+# Tasks: auditoryoddball, visualoddball, flanker, visualsearch.
+#
+# Local snapshot, checked 2026-11-26:
+# K:/ExternalReceivedDatasets/openneuro/received/ds006018
+# BrainVision, SamplingInterval 2000 us (500 Hz). sub-001 auditory oddball
+# vhdr has 31 stored channels. Sidecar EEGChannelCount is 27, EEGReference
+# Cz, EEGGround Fpz, PowerLineFrequency 60, RecordingType continuous,
+# SoftwareFilters n/a. HEL, HER and VER are EOG; LM and RM are mastoids.
+# Cz is the online reference and is not a stored channel. README: stimulus
+# codes lag by about 20 ms. That shift is not applied here; windows stay on
+# the continuous file clock.
+#
+# participants.tsv already carries asrs1-asrs18, asrs1_binary-asrs6_binary,
+# and ADHD_binary. Item text in participants.json follows ASRS-v1.1 order.
+# Values are copied as stored (words such as rarely/sometimes). This file
+# does not sum inattention or hyperactivity scores, and ADHD_binary is an
+# ASRS screen, not a diagnosis and not a group label.
+# ds005863 describes the same named cohort. It is not an independent sample.
+#
+# No dataset reference anchor exists, so scaled coordinates stay unanchored.
+imports:
+  - ../../config_ingest_common_eeg_9d.yml
+
+datasets:
+  - ds006018
+
+paths:
+  received_dir: "K:/ExternalReceivedDatasets/openneuro/received"
+  processed_dir: "K:/processed/ds006018_mnps_v3_4"
+  dataset_received_dirs:
+    ds006018: "K:/ExternalReceivedDatasets/openneuro/received/ds006018"
+
+download:
+  retries: 3
+  use_uvx: true
+
+pilot_selection: null
+exclude-files: []
+
+run:
+  parallel_backend: threading
+
+preprocess:
+  notch_hz: 60
+  heuristic_bad_channel_exclusion:
+    enabled: false
+  channel_typing:
+    datasets:
+      ds006018:
+        rules:
+          - {regex: "(?i)^(HEL|HER|VER)$", type: "eog"}
+          - {regex: "(?i)^(LM|RM)$", type: "misc"}
+
+robustness:
+  ensembles:
+    enabled: false
+
+regional_mnps:
+  enabled: false
+  stratified:
+    enabled: false
+  block_jacobians:
+    enabled: false
+
+# Inherited schema is MNPS 3.4 (definition_version 3.4, enabled). The legacy
+# 9D/3D contract and the v3.1 measurement surface stay off.
+enabled: true
+mnps_v3_1_measurements:
+  enabled: false
+mnps:
+  jacobian:
+    enabled: false
+mnps_9d:
+  enabled: false
+  block_jacobians:
+    enabled: false
+
+scaling:
+  __replace: true
+  export_raw_features: true
+  pipeline:
+    - feature_transform
+    - feature_reference_robust_z
+    - linear_coordinate_assembly
+    - coordinate_reference_robust_z
+  robust_z:
+    center: median
+    scale: 1.4826 * MAD
+    degenerate_scale_policy: invalid_no_epsilon_substitution
+  anchor_scope: none_until_a_dataset_reference_is_declared
+  anchor_id: null
+  anchor_manifest: null
+  anchor_manifests_by_condition: null
+  require_anchor_manifest_for_scaled_output: false
+  fit_test_data: false
+  fit_separately_per_recording: false
+  fit_separately_per_condition: false
+  reference_sampling: equal_participant_weight
+  pool_scalp_and_intracranial_anchors: false
+  pool_incompatible_measurement_surfaces: false
+  saturation_policy: none
+  nonpositive_log_input_policy: invalid_no_floor
+  missing_anchor_policy: retain_raw_mark_anchored_invalid
+  external_anchor:
+    preset: null
+    path: null
+    compatibility: strict
+    transfer_reason: null
+    reference_feature_units: null
+
+measurement_surface:
+  dataset_overlay:
+    __replace: true
+    dataset_id: ds006018
+    dataset_version: "doi:10.18112/openneuro.ds006018.v1.2.2"
+    sampling_rate_hz: 500
+    resampling_method: "Stored BrainVision files are 500 Hz. Common EEG preprocessing selects the integer-ratio candidate 250 Hz (500/2)."
+    realized_sampling_rate_hz: 250
+    filter_specification: "60 Hz notch, overriding the common 50 Hz default; inherited 1-45 Hz EEG bandpass; average reference after the online Cz reference. Candidate alpha estimator applies a separate 8-12 Hz order-4 zero-phase Butterworth filter. Source bad-channel notes in participants.tsv are metadata only."
+    reference: "online Cz; this run then applies average reference to the stored scalp channels. Mastoids are typed misc and are not the reference."
+    channel_selection: "stored BrainVision channels after typing. HEL, HER and VER are EOG. LM and RM are misc. Cz is not stored."
+    bad_channel_policy: "variance/correlation channel-drop heuristic explicitly disabled; no channel interpolation or silent drop"
+    channel_label_set_compatibility: "casefold_for_anchor_matching; exact_labels_preserved"
+    continuous_segment_boundaries: "source-file boundary plus any nonfinite all-channel sample runs; never bridge source files, tasks, or concatenated epoched input"
+    edge_support_policy: "alpha envelope/Hilbert values require a full window and a 10 s symmetric source-segment edge guard; support reason is emitted per window"
+    estimator_parameter_manifest: "estimators section plus runtime SHA256 of the executed preprocessing, feature, candidate, and coordinate assembly code"
+    line_frequency_hz: 60
+
+summarize:
+  qc_policy: keep_all
+
+# Same opt-in as the ATTLAPSE v3.4 dynamics block. Raw mixed-unit coordinates
+# can carry drift and diffusion. The anchored layer stays unavailable until
+# this dataset has its own reference anchor. Estimator gates keep unsupported
+# windows unqualified.
+v3_4_dynamics:
+  enabled: true
+  nominal_dt_sec: 4.0
+  window_step_tolerance_sec: 1.0e-9
+  coordinate_layers:
+    raw:
+      enabled: true
+    anchored:
+      enabled: true
+  diffusion:
+    enabled: true
+    estimator: local_increment_covariance
+    neighborhood: {k: 32}
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_gap_sec: null
+    max_dt_relative_deviation: 0.05
+    min_valid_fraction: 0.1
+    psd_floor: 1.0e-8
+    tie_break_neighbors_by_index: true
+  drift:
+    enabled: true
+    estimator: local_conditional_increment_mean
+    neighborhood: {k: 32}
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_gap_sec: null
+    max_dt_relative_deviation: 0.05
+    max_neighborhood_radius: null
+    min_temporal_span_sec: null
+    min_valid_fraction: 0.1
+    weight_mode: uniform
+    tie_break_neighbors_by_index: true
+    realized_velocity_level0:
+      enabled: true
+    conditional_mean_rate_level1:
+      pooled:
+        enabled: true
+      blocked_crossfit:
+        enabled: true
+        n_blocks: 2
+        embargo_steps: 4
+      lag_diagnostics:
+        enabled: false
+  one_step:
+    enabled: true
+    declared_lags: [1]
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_gap_sec: null
+    max_dt_relative_deviation: 0.05
+    ridge_alpha: 1.0e-4
+    one_step_rel_mse_threshold: 0.9
+    n_blocks: 2
+    embargo_steps: 4

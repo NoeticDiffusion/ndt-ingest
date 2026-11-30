@@ -1,0 +1,149 @@
+# Re-summarize the already extracted Zenodo 23592484 SART feature table under
+# MNPS 3.4 with an explicit coordinate reference and 9D dynamics contract.
+# This config does not rerun preprocessing or feature extraction.
+imports:
+  - ../config_ingest_common_eeg.yaml
+  - ./config_ingest_common_eeg_9d.yml
+
+datasets:
+  - zenodo23592484
+
+source:
+  name: Zenodo
+  platform: Zenodo
+  format: BIDS
+  dataset_id: 23592484
+  dataset_name: ATTLAPSE SART EEG
+  dataset_version: "doi:10.5281/zenodo.23592484"
+  doi: "10.5281/zenodo.23592484"
+  url: "https://zenodo.org/records/23592484"
+
+paths:
+  received_dir: "K:/ExternalReceivedDatasets/Zenodo/23592484/smoke"
+  processed_dir: "M:/repos/NeuralManifoldDynamics/project/mnps2_audit/outputs/20261123_zenodo23592484_sart_pooled_anchor"
+  dataset_received_dirs: {}
+
+dataset_cfg:
+  metadata_extraction:
+    participants:
+      extra_tables:
+        - path: "../phenotype/demographic.tsv"
+          subject_id_column: participant_id
+          column_normalization: snake_case
+        - path: "../phenotype/ASRS.tsv"
+          subject_id_column: participant_id
+          column_normalization: snake_case
+          column_prefix: asrs_
+
+run:
+  parallel_backend: threading
+
+preprocess:
+  heuristic_bad_channel_exclusion:
+    enabled: false
+
+measurement_surface:
+  modality: eeg
+  feature_units:
+    eeg_delta: microvolt^2
+    eeg_theta: microvolt^2
+    eeg_alpha: microvolt^2
+    eeg_beta_alpha: dimensionless_ratio
+    eeg_gamma: microvolt^2
+    eeg_hjorth_mobility: dimensionless_per_sample
+    eeg_alpha_theta: dimensionless_ratio
+    eeg_permutation_entropy: dimensionless
+    mnps_v3_4_alpha_centroid_hz: Hz
+    mnps_v3_4_alpha_envelope_cv: dimensionless
+  dataset_overlay:
+    __replace: true
+    dataset_id: zenodo23592484
+    dataset_version: "doi:10.5281/zenodo.23592484"
+    sampling_rate_hz: 512
+    resampling_method: "Stored file is 512 Hz after the deposit's offline resample from 2048 Hz. Common EEG preprocessing then selects the integer-ratio candidate 256 Hz (512/2), the candidate closest to the 250 Hz base."
+    realized_sampling_rate_hz: 256
+    filter_specification: "50 Hz notch; 1-45 Hz EEG bandpass; average reference. Candidate alpha estimator applies a separate 8-12 Hz order-4 zero-phase Butterworth filter."
+    reference: average
+    channel_selection: "all EEG channels present in the BrainVision file after BIDS channel typing; native ordered labels. EOG, hand EMG, earlobe MISC, and Status are typed out of the EEG set."
+    bad_channel_policy: "variance/correlation channel-drop heuristic explicitly disabled; no channel interpolation or silent drop"
+    channel_label_set_compatibility: "casefold_for_anchor_matching; exact_labels_preserved"
+    continuous_segment_boundaries: "source-file boundary plus any nonfinite all-channel sample runs; never bridge source files or concatenated epoched input"
+    edge_support_policy: "alpha envelope/Hilbert values require a full window and a 10 s symmetric source-segment edge guard; support reason is emitted per window"
+    estimator_parameter_manifest: "estimators section plus runtime SHA256 of the executed preprocessing, feature, candidate, and coordinate assembly code"
+    line_frequency_hz: 50
+
+scaling:
+  anchor_id: null
+  anchor_manifest: null
+  anchor_manifests_by_condition: {}
+  anchor_scope: explicit_run_overlay
+  require_anchor_manifest_for_scaled_output: false
+  fit_separately_per_recording: false
+  fit_separately_per_condition: false
+  missing_anchor_policy: retain_raw_mark_anchored_invalid
+  external_anchor:
+    preset: null
+    path: null
+    compatibility: strict
+    transfer_reason: null
+    reference_feature_units: null
+
+v3_4_jacobian:
+  enabled: true
+  whiten: false
+
+v3_4_dynamics:
+  enabled: true
+  nominal_dt_sec: 4.0
+  window_step_tolerance_sec: 1.0e-9
+  coordinate_layers:
+    raw:
+      enabled: true
+    anchored:
+      enabled: true
+    within_subject:
+      enabled: true
+  diffusion:
+    enabled: true
+    estimator: local_increment_covariance
+    neighborhood: {k: 32}
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_dt_relative_deviation: 0.05
+    min_valid_fraction: 0.1
+    psd_floor: 1.0e-8
+    tie_break_neighbors_by_index: true
+  drift:
+    enabled: true
+    estimator: local_conditional_increment_mean
+    neighborhood: {k: 32}
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_dt_relative_deviation: 0.05
+    min_valid_fraction: 0.1
+    weight_mode: uniform
+    tie_break_neighbors_by_index: true
+    realized_velocity_level0:
+      enabled: true
+    conditional_mean_rate_level1:
+      pooled:
+        enabled: true
+      blocked_crossfit:
+        enabled: true
+        n_blocks: 2
+        embargo_steps: 4
+      lag_diagnostics:
+        enabled: false
+  one_step:
+    enabled: true
+    declared_lags: [1]
+    min_samples: 30
+    min_neighborhood_samples: 28
+    max_dt_relative_deviation: 0.05
+    ridge_alpha: 1.0e-4
+    one_step_rel_mse_threshold: 0.9
+    n_blocks: 2
+    embargo_steps: 4
+
+summarize:
+  qc_policy: keep_all
